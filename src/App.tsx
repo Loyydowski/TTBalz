@@ -1,3 +1,4 @@
+import { ChevronDown, Layers, Palette, Sliders, Sparkles, Volume2, Box } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExportModal } from './components/ExportModal';
 import { LeftPanel } from './components/LeftPanel';
@@ -63,11 +64,14 @@ export default function App() {
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const [mobilePanel, setMobilePanel] = useState<
+    null | 'modes' | 'objects' | 'physics' | 'visual' | 'audio' | 'object'
+  >(null);
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>(() => listSavedProjects());
   const [toast, setToast] = useState<string | null>(null);
 
   // Throttled HUD metrics (updated ~10Hz instead of 60Hz to keep React ultra-fast)
-  const [hud, setHud] = useState({ frame: 0, activeBalls: 5, collisions: 0 });
+  const [hud, setHud] = useState({ frame: 0, activeBalls: 1, collisions: 0 });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<StudioAudioEngine | null>(null);
@@ -261,7 +265,10 @@ export default function App() {
     setSelectedObjectId(null);
     setEditMode(false);
     resetSimulation(next);
-    showToast(`Tryb: ${next.name.replace('ViralBalls — ', '')}`);
+    if (window.innerWidth < 1024) {
+      setMobilePanel(null);
+    }
+    showToast(`Tryb: ${next.name.replace('ViralBalls - ', '')}`);
   };
 
   const handleUpdatePhysics = (patch: Partial<PhysicsConfig>) => {
@@ -487,9 +494,20 @@ export default function App() {
 
   const selectedObject = scene.objects.find((o) => o.id === selectedObjectId) ?? null;
 
+  const mobileTabs = [
+    { id: 'modes', label: 'Tryby', icon: Sparkles },
+    { id: 'objects', label: 'Obiekty', icon: Layers },
+    { id: 'physics', label: 'Fizyka', icon: Sliders },
+    { id: 'visual', label: 'Wygląd', icon: Palette },
+    { id: 'audio', label: 'Audio', icon: Volume2 },
+    { id: 'object', label: 'Obiekt', icon: Box },
+  ] as const;
+
+  const activeMobileLabel = mobileTabs.find((t) => t.id === mobilePanel)?.label ?? '';
+
   return (
     <div
-      className="h-screen w-screen overflow-hidden flex flex-col bg-[#0D0F13] text-[#E6E9EF]"
+      className="h-[100dvh] w-full overflow-hidden flex flex-col bg-[#0D0F13] text-[#E6E9EF]"
       data-mode={scene.mode}
       data-playing={isPlaying ? 'true' : 'false'}
     >
@@ -524,21 +542,23 @@ export default function App() {
         }}
       />
 
-      {/* Main 3-column workstation body */}
+      {/* Main 3-column workstation body (desktop) / canvas + collapsible drawer (tablet & mobile) */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-        <LeftPanel
-          activeMode={scene.mode}
-          objects={scene.objects}
-          selectedObjectId={selectedObjectId}
-          onSelectMode={handleSelectMode}
-          onAddObject={handleAddObject}
-          onSelectObject={(id) => {
-            setSelectedObjectId(id);
-            if (id) setEditMode(true);
-          }}
-          onToggleObjectEnabled={handleToggleObjectEnabled}
-          onDeleteObject={handleDeleteObject}
-        />
+        <div className="hidden lg:flex min-h-0 shrink-0">
+          <LeftPanel
+            activeMode={scene.mode}
+            objects={scene.objects}
+            selectedObjectId={selectedObjectId}
+            onSelectMode={handleSelectMode}
+            onAddObject={handleAddObject}
+            onSelectObject={(id) => {
+              setSelectedObjectId(id);
+              if (id) setEditMode(true);
+            }}
+            onToggleObjectEnabled={handleToggleObjectEnabled}
+            onDeleteObject={handleDeleteObject}
+          />
+        </div>
 
         <ViewportCanvas
           canvasRef={canvasRef}
@@ -560,25 +580,120 @@ export default function App() {
           onMoveObject={handleMoveObject}
         />
 
-        <RightPanel
-          scene={scene}
-          selectedObject={selectedObject}
-          onUpdatePhysics={handleUpdatePhysics}
-          onUpdateVisual={handleUpdateVisual}
-          onUpdateAudio={handleUpdateAudio}
-          onUpdateAudioCategory={handleUpdateAudioCategory}
-          onPreviewAudioCategory={(cat) => audioRef.current?.previewCategory(cat, scene.audio)}
-          onUploadBgm={handleUploadBgm}
-          onClearBgm={() => {
-            audioRef.current?.clearBgm();
-            handleUpdateAudio({ bgmName: null, bgmEnabled: false });
-          }}
-          onApplyVisualPreset={handleApplyVisualPreset}
-          onUpdateObject={handleUpdateObject}
-          onDeleteObject={handleDeleteObject}
-          onRandomizeSeed={() => handleUpdatePhysics({ seed: Math.floor(Math.random() * 900000) + 1000 })}
-        />
+        <div className="hidden lg:flex min-h-0 shrink-0">
+          <RightPanel
+            scene={scene}
+            selectedObject={selectedObject}
+            onUpdatePhysics={handleUpdatePhysics}
+            onUpdateVisual={handleUpdateVisual}
+            onUpdateAudio={handleUpdateAudio}
+            onUpdateAudioCategory={handleUpdateAudioCategory}
+            onPreviewAudioCategory={(cat) => audioRef.current?.previewCategory(cat, scene.audio)}
+            onUploadBgm={handleUploadBgm}
+            onClearBgm={() => {
+              audioRef.current?.clearBgm();
+              handleUpdateAudio({ bgmName: null, bgmEnabled: false });
+            }}
+            onApplyVisualPreset={handleApplyVisualPreset}
+            onUpdateObject={handleUpdateObject}
+            onDeleteObject={handleDeleteObject}
+            onRandomizeSeed={() => handleUpdatePhysics({ seed: Math.floor(Math.random() * 900000) + 1000 })}
+          />
+        </div>
       </div>
+
+      {/* Collapsible bottom drawer for tablet & mobile */}
+      {mobilePanel !== null && (
+        <section
+          aria-label={activeMobileLabel}
+          className="lg:hidden shrink-0 h-[38dvh] max-h-[380px] min-h-[200px] border-t border-[#2A3140] bg-[#14171D] flex flex-col overflow-hidden"
+        >
+          <div className="flex items-center justify-between px-3 py-1.5 border-b border-[#222732] bg-[#101318] shrink-0">
+            <span className="text-xs font-semibold text-white">{activeMobileLabel}</span>
+            <button
+              type="button"
+              onClick={() => setMobilePanel(null)}
+              aria-label="Zwiń panel"
+              className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[#9BA6B8] hover:text-white hover:bg-[#1C212B]"
+            >
+              <span>Zwiń</span>
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {mobilePanel === 'modes' || mobilePanel === 'objects' ? (
+            <LeftPanel
+              embedded
+              hideTabBar
+              forcedTab={mobilePanel}
+              activeMode={scene.mode}
+              objects={scene.objects}
+              selectedObjectId={selectedObjectId}
+              onSelectMode={handleSelectMode}
+              onAddObject={handleAddObject}
+              onSelectObject={(id) => {
+                setSelectedObjectId(id);
+                if (id) {
+                  setEditMode(true);
+                  setMobilePanel('object');
+                }
+              }}
+              onToggleObjectEnabled={handleToggleObjectEnabled}
+              onDeleteObject={handleDeleteObject}
+            />
+          ) : (
+            <RightPanel
+              embedded
+              hideTabBar
+              forcedTab={mobilePanel}
+              scene={scene}
+              selectedObject={selectedObject}
+              onUpdatePhysics={handleUpdatePhysics}
+              onUpdateVisual={handleUpdateVisual}
+              onUpdateAudio={handleUpdateAudio}
+              onUpdateAudioCategory={handleUpdateAudioCategory}
+              onPreviewAudioCategory={(cat) => audioRef.current?.previewCategory(cat, scene.audio)}
+              onUploadBgm={handleUploadBgm}
+              onClearBgm={() => {
+                audioRef.current?.clearBgm();
+                handleUpdateAudio({ bgmName: null, bgmEnabled: false });
+              }}
+              onApplyVisualPreset={handleApplyVisualPreset}
+              onUpdateObject={handleUpdateObject}
+              onDeleteObject={handleDeleteObject}
+              onRandomizeSeed={() => handleUpdatePhysics({ seed: Math.floor(Math.random() * 900000) + 1000 })}
+            />
+          )}
+        </section>
+      )}
+
+      {/* Tablet & mobile touch tab dock right above TimelineBar */}
+      <nav
+        aria-label="Panele narzędzi"
+        className="lg:hidden shrink-0 grid grid-cols-6 gap-1 px-1.5 py-1 bg-[#101318] border-t border-[#242A36]"
+      >
+        {mobileTabs.map((item) => {
+          const Icon = item.icon;
+          const active = mobilePanel === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setMobilePanel((cur) => (cur === item.id ? null : item.id))}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-md transition-colors ${
+                active
+                  ? 'bg-[#222836] text-[#F97316]'
+                  : 'text-[#8C98AC] hover:text-white active:bg-[#191D26]'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span className="text-[10px] font-medium leading-none truncate max-w-full">
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
 
       <TimelineBar
         isPlaying={isPlaying}

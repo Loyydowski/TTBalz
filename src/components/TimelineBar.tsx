@@ -52,8 +52,8 @@ export function TimelineBar({
   const pct = totalFrames > 0 ? (clampedFrame / totalFrames) * 100 : 0;
 
   return (
-    <footer className="shrink-0 bg-[#14171D] border-t border-[#242A36] px-4 py-2.5 select-none">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+    <footer className="shrink-0 bg-[#14171D] border-t border-[#242A36] px-3 sm:px-4 pt-2 safe-bottom select-none">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-1.5">
         {/* Transport controls */}
         <div className="flex items-center gap-1.5">
           <button
@@ -61,16 +61,16 @@ export function TimelineBar({
             onClick={onReset}
             aria-label="Resetuj symulację"
             title="Resetuj do klatki 0"
-            className="w-8 h-8 rounded-md bg-[#1B1F27] hover:bg-[#252B37] text-[#C7CFDC] hover:text-white flex items-center justify-center transition-colors"
+            className="w-9 h-9 lg:w-8 lg:h-8 rounded-md bg-[#1B1F27] hover:bg-[#252B37] text-[#C7CFDC] hover:text-white flex items-center justify-center transition-colors"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
           </button>
           <button
             type="button"
             onClick={() => onStep(-1)}
             aria-label="Poprzednia klatka"
-            title="Klatka −1"
-            className="w-8 h-8 rounded-md bg-[#1B1F27] hover:bg-[#252B37] text-[#C7CFDC] hover:text-white flex items-center justify-center transition-colors"
+            title="Klatka -1"
+            className="hidden sm:flex w-9 h-9 lg:w-8 lg:h-8 rounded-md bg-[#1B1F27] hover:bg-[#252B37] text-[#C7CFDC] hover:text-white items-center justify-center transition-colors"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -78,9 +78,9 @@ export function TimelineBar({
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pauza' : 'Odtwórz'}
-            className="h-8 px-4 rounded-md bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="h-9 lg:h-8 px-3.5 sm:px-4 rounded-md bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
-            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            {isPlaying ? <Pause className="w-4 h-4 lg:w-3.5 lg:h-3.5" /> : <Play className="w-4 h-4 lg:w-3.5 lg:h-3.5" />}
             <span>{isPlaying ? 'Pauza' : 'Odtwórz'}</span>
           </button>
           <button
@@ -88,7 +88,7 @@ export function TimelineBar({
             onClick={() => onStep(1)}
             aria-label="Następna klatka"
             title="Klatka +1"
-            className="w-8 h-8 rounded-md bg-[#1B1F27] hover:bg-[#252B37] text-[#C7CFDC] hover:text-white flex items-center justify-center transition-colors"
+            className="hidden sm:flex w-9 h-9 lg:w-8 lg:h-8 rounded-md bg-[#1B1F27] hover:bg-[#252B37] text-[#C7CFDC] hover:text-white items-center justify-center transition-colors"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -97,14 +97,14 @@ export function TimelineBar({
             onClick={onToggleAudio}
             aria-label={audioEnabled ? 'Wycisz dźwięk' : 'Włącz dźwięk'}
             title="Audio"
-            className="w-8 h-8 rounded-md bg-[#1B1F27] hover:bg-[#252B37] text-[#C7CFDC] hover:text-white flex items-center justify-center transition-colors ml-1"
+            className="w-9 h-9 lg:w-8 lg:h-8 rounded-md bg-[#1B1F27] hover:bg-[#252B37] text-[#C7CFDC] hover:text-white flex items-center justify-center transition-colors"
           >
-            {audioEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5 text-[#7D889D]" />}
+            {audioEnabled ? <Volume2 className="w-4 h-4 lg:w-3.5 lg:h-3.5" /> : <VolumeX className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-[#7D889D]" />}
           </button>
         </div>
 
         {/* Timecode & frame display */}
-        <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
+        <div className="flex items-center gap-2 sm:gap-3 font-mono text-xs tabular-nums">
           <span className="text-white font-medium" data-testid="timecode">
             {formatTimecode(currentFrame, exportConfig.fps)}
           </span>
@@ -112,8 +112,8 @@ export function TimelineBar({
           <span className="text-[#8C98AC]">
             {formatTimecode(totalFrames, exportConfig.fps)}
           </span>
-          <span className="hidden sm:inline text-[#363E4F]" aria-hidden="true">|</span>
-          <span className="hidden sm:inline text-[11px] text-[#8C98AC]" data-testid="frame-counter">
+          <span className="hidden md:inline text-[#363E4F]" aria-hidden="true">|</span>
+          <span className="hidden md:inline text-[11px] text-[#8C98AC]" data-testid="frame-counter">
             Klatka {currentFrame} / {totalFrames}
           </span>
         </div>
@@ -139,7 +139,7 @@ export function TimelineBar({
           <button
             type="button"
             onClick={onOpenExport}
-            className="h-8 px-3 rounded-md bg-[#1B1F27] hover:bg-[#252B37] border border-[#2C3343] text-xs font-medium text-[#E6E9EF] flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            className="h-9 lg:h-8 px-2.5 sm:px-3 rounded-md bg-[#1B1F27] hover:bg-[#252B37] border border-[#2C3343] text-xs font-medium text-[#E6E9EF] flex items-center gap-1.5 whitespace-nowrap transition-colors"
           >
             <Film className="w-3.5 h-3.5 text-[#F97316]" />
             <span>{exportConfig.fps} FPS</span>

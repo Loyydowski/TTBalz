@@ -18,13 +18,16 @@
   body,
   #root {
     height: 100%;
+    height: 100dvh;
     font-family: var(--font-sans);
     background-color: #0d0f13;
     color: #e6e9ef;
+    overscroll-behavior: none;
   }
 
   * {
     box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
   }
 
   button:not(:disabled),
@@ -33,6 +36,14 @@
   input[type="checkbox"]:not(:disabled) {
     cursor: pointer;
   }
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px));
 }
 
 /* Precision studio scrollbars */
@@ -68,8 +79,8 @@ input[type="range"].studio-slider {
 input[type="range"].studio-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: #f97316;
   border: 2px solid #14171d;
@@ -86,11 +97,22 @@ input[type="range"].studio-slider:focus-visible::-webkit-slider-thumb {
 }
 
 input[type="range"].studio-slider::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: #f97316;
   border: 2px solid #14171d;
+}
+
+@media (pointer: coarse) {
+  input[type="range"].studio-slider::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+  }
+  input[type="range"].studio-slider::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+  }
 }
 
 .tabular-nums {

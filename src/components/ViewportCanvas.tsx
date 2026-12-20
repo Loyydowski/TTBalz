@@ -182,9 +182,9 @@ export function ViewportCanvas({
       </div>
 
       {/* Centered 9:16 canvas well */}
-      <div className="flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden relative">
+      <div className="flex-1 min-h-0 flex items-center justify-center p-2 sm:p-4 overflow-hidden relative">
         <div
-          className="h-full max-h-full aspect-[9/16] relative rounded-md overflow-hidden shadow-2xl border border-[#262C38] bg-[#07090F]"
+          className="h-full max-h-full max-w-full aspect-[9/16] relative rounded-md overflow-hidden shadow-2xl border border-[#262C38] bg-[#07090F]"
           data-selected={selectedObjectId ?? ''}
         >
           <canvas

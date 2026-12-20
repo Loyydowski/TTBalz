@@ -10,7 +10,7 @@ function formatMathLabel(obj: SceneObject): string {
   const op = obj.mathOp ?? 'add';
   const val = obj.mathValue ?? 2;
   if (op === 'add') return `+${val}`;
-  if (op === 'sub') return `−${val}`;
+  if (op === 'sub') return `-${val}`;
   if (op === 'mul') return `×${val}`;
   return `÷${val}`;
 }
@@ -33,9 +33,16 @@ export function renderSimulationFrame(
 
   ctx.save();
 
-  // Motion blur or crisp clear
-  if (visual.motionBlur > 0.02 && state.frame > 1 && scene.mode !== 'paint') {
-    const alpha = Math.max(0.14, 1 - visual.motionBlur * 0.85);
+  // Motion blur or crisp clear (avoid ghosting rotating text/numbers on segmented rings)
+  const allowFrameBlur =
+    scene.mode !== 'paint' &&
+    scene.mode !== 'lines' &&
+    scene.mode !== 'target' &&
+    scene.mode !== 'shatter' &&
+    scene.mode !== 'color' &&
+    scene.mode !== 'portal';
+  if (visual.motionBlur > 0.02 && state.frame > 1 && allowFrameBlur) {
+    const alpha = Math.max(0.16, 1 - visual.motionBlur * 0.85);
     ctx.globalAlpha = alpha;
     drawBackground(ctx, w, h, state, scene);
     ctx.globalAlpha = 1;
@@ -64,48 +71,91 @@ export function renderSimulationFrame(
     ctx.restore();
   }
 
-  // Apply damped screen shake
   ctx.translate(state.shakeOffsetX, state.shakeOffsetY);
 
   // Outer sleek arena border
   ctx.save();
   ctx.strokeStyle =
-    visual.glowIntensity > 0.5 ? `${visual.accentColor}44` : 'rgba(255,255,255,0.14)';
+    visual.glowIntensity > 0.5 ? `${visual.accentColor}40` : 'rgba(255,255,255,0.12)';
   ctx.lineWidth = Math.max(2, visual.borderWidth);
   ctx.strokeRect(20, 20, w - 40, h - 40);
   ctx.restore();
 
-  // Paint mode persistent strokes
+  // Paint mode: continuous rainbow brush strokes clipped cleanly to the ring interior
   if (state.paintMarks.length > 0) {
+    const paintRing = state.objects.find((o) => o.type === 'ring' && o.enabled !== false);
     ctx.save();
+    if (paintRing) {
+      ctx.beginPath();
+      ctx.arc(paintRing.x, paintRing.y, Math.max(10, (paintRing.radius ?? 440) - 6), 0, Math.PI * 2);
+      ctx.clip();
+    }
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (let i = 0; i < state.paintMarks.length; i++) {
       const m = state.paintMarks[i];
       ctx.globalAlpha = m.alpha;
-      ctx.fillStyle = m.color;
-      ctx.beginPath();
-      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
-      ctx.fill();
+      if (m.prevX !== undefined && m.prevY !== undefined && Math.hypot(m.x - m.prevX, m.y - m.prevY) > 1) {
+        ctx.strokeStyle = m.color;
+        ctx.lineWidth = m.r * 2;
+        ctx.beginPath();
+        ctx.moveTo(m.prevX, m.prevY);
+        ctx.lineTo(m.x, m.y);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = m.color;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
 
-  // Draw portal link guide lines in edit mode
+  // Lines mode: intricate geometric web connecting every bounce point
+  if (state.bounceLines.length > 0) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 3.2;
+    for (let i = 0; i < state.bounceLines.length; i++) {
+      const line = state.bounceLines[i];
+      const ageFrac = (i + 1) / state.bounceLines.length;
+      ctx.globalAlpha = 0.28 + ageFrac * 0.62;
+      ctx.strokeStyle = line.color;
+      ctx.beginPath();
+      ctx.moveTo(line.x1, line.y1);
+      ctx.lineTo(line.x2, line.y2);
+      ctx.stroke();
+    }
+    // Live elastic guide line from last bounce point to active ball
+    const activeBall = state.balls.find((b) => !b.frozen);
+    if (state.lastBouncePoint && activeBall) {
+      ctx.globalAlpha = 0.72;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(state.lastBouncePoint.x, state.lastBouncePoint.y);
+      ctx.lineTo(activeBall.x, activeBall.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Portal pair connection lines in edit mode
   if (options.editMode) {
     drawPortalLinks(ctx, state.objects);
   }
 
-  // Draw all scene objects
+  // Scene objects
   for (let i = 0; i < state.objects.length; i++) {
     const obj = state.objects[i];
-    if (obj.enabled === false) continue;
+    if (obj.enabled === false || obj.broken) continue;
     const flash = state.objectFlashes[obj.id] ?? 0;
     drawSceneObject(ctx, obj, scene, state, flash, obj.id === options.selectedObjectId, !!options.editMode);
   }
 
-  // Draw smooth tapered ribbon ball trails (no segmented beads)
-  if (visual.trailLength > 0) {
+  // Smooth tapered ribbon ball trails
+  if (visual.trailLength > 0 && scene.mode !== 'paint') {
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -114,15 +164,16 @@ export function renderSimulationFrame(
     }
     for (let i = 0; i < state.balls.length; i++) {
       const b = state.balls[i];
+      if (b.frozen) continue;
       const len = b.trail.length;
       if (len < 2) continue;
-      ctx.strokeStyle = b.color;
       for (let t = 1; t < len; t++) {
         const prev = b.trail[t - 1];
         const curr = b.trail[t];
         const frac = t / (len - 1);
-        ctx.globalAlpha = frac * frac * (visual.style === 'minimal' ? 0.34 : 0.48);
-        ctx.lineWidth = Math.max(2, curr.r * 1.48 * frac);
+        ctx.strokeStyle = curr.color || b.color;
+        ctx.globalAlpha = frac * frac * (visual.style === 'minimal' ? 0.34 : 0.46);
+        ctx.lineWidth = Math.max(2, curr.r * 1.44 * frac);
         ctx.beginPath();
         ctx.moveTo(prev.x, prev.y);
         ctx.lineTo(curr.x, curr.y);
@@ -132,13 +183,17 @@ export function renderSimulationFrame(
     ctx.restore();
   }
 
-  // Draw balls
-  for (let i = 0; i < state.balls.length; i++) {
-    const b = state.balls[i];
-    drawBall(ctx, b, visual.glowIntensity, visual.style, visual.borderWidth);
+  // Draw balls (frozen ones first, active ones on top)
+  for (let pass = 0; pass < 2; pass++) {
+    const drawFrozen = pass === 0;
+    for (let i = 0; i < state.balls.length; i++) {
+      const b = state.balls[i];
+      if (Boolean(b.frozen) !== drawFrozen) continue;
+      drawBall(ctx, b, visual.glowIntensity, visual.style, visual.borderWidth, scene.mode);
+    }
   }
 
-  // Draw particles & shockwave rings
+  // Particles & shockwave rings
   ctx.save();
   for (let i = 0; i < state.particles.length; i++) {
     const p = state.particles[i];
@@ -156,8 +211,8 @@ export function renderSimulationFrame(
       ctx.fillStyle = p.color;
       ctx.beginPath();
       ctx.moveTo(0, -p.size);
-      ctx.lineTo(p.size * 0.8, p.size * 0.55);
-      ctx.lineTo(-p.size * 0.7, p.size * 0.7);
+      ctx.lineTo(p.size * 0.85, p.size * 0.55);
+      ctx.lineTo(-p.size * 0.72, p.size * 0.72);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -172,38 +227,75 @@ export function renderSimulationFrame(
 
   ctx.restore();
 
-  // Optional crisp viral hook text & subtle counter HUD (rendered on top, shake-free)
+  // Optional hook text overlay
   if (visual.showHookText && visual.hookText.trim().length > 0) {
     ctx.save();
-    ctx.font = '700 54px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.font = '700 52px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const text = visual.hookText.trim();
     ctx.lineWidth = 10;
-    ctx.strokeStyle = 'rgba(7, 9, 15, 0.85)';
-    ctx.strokeText(text, w * 0.5, 130, w - 120);
+    ctx.strokeStyle = 'rgba(7, 9, 15, 0.88)';
+    ctx.strokeText(text, w * 0.5, 165, w - 120);
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(text, w * 0.5, 130, w - 120);
+    ctx.fillText(text, w * 0.5, 165, w - 120);
     ctx.restore();
   }
 
+  // Crisp live HUD matching each mode's core mechanic
   if (visual.showCounterHud) {
     ctx.save();
-    ctx.font = '600 30px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = '600 32px "JetBrains Mono", ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(255,255,255,0.72)';
-    const label =
-      scene.mode === 'target'
-        ? `CELE ${state.stats.targetsHit}/${Math.max(1, state.stats.totalTargets)}`
-        : scene.mode === 'shatter'
-        ? `BLOKI ${state.stats.blocksRemaining}`
-        : `KULKI ${state.stats.activeBalls}`;
-    ctx.fillText(label, 52, 54);
-    if (state.stats.comboCount >= 5) {
+    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+
+    let leftLabel = `KULKI ${state.stats.activeBalls}`;
+    if (scene.mode === 'classic') {
+      leftLabel = `KRĘGI ${state.stats.ringsBroken}/${Math.max(1, state.stats.totalRings)}`;
+    } else if (scene.mode === 'accumulation') {
+      leftLabel = `ZAMROŻONE ${state.stats.frozenBalls}`;
+    } else if (scene.mode === 'lines') {
+      leftLabel = `LINIE ${state.stats.linesCount}`;
+    } else if (scene.mode === 'paint') {
+      leftLabel = `${state.stats.paintCoveragePct.toFixed(1)}%`;
+    } else if (scene.mode === 'target') {
+      leftLabel = `CEL ${Math.min(state.stats.nextTargetOrder, state.stats.totalTargets)}/${Math.max(1, state.stats.totalTargets)}`;
+    } else if (scene.mode === 'shatter') {
+      leftLabel = `SEGMENTY ${state.stats.blocksRemaining}`;
+    } else if (scene.mode === 'color') {
+      const rem = state.objects.reduce(
+        (acc, o) => acc + (o.segments ? o.segments.filter((s) => !s.broken).length : 0),
+        0
+      );
+      leftLabel = `POZOSTAŁO ${rem}`;
+    }
+
+    if (scene.mode !== 'paint') {
+      ctx.fillText(leftLabel, 54, 58);
+    }
+
+    // Big centered percentage callout for Paint mode below the ring
+    if (scene.mode === 'paint') {
+      ctx.font = '700 84px "JetBrains Mono", ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(`${state.stats.paintCoveragePct.toFixed(1)}%`, w * 0.5, 1560);
+    }
+
+    // Active countdown readout for Accumulation mode
+    if (scene.mode === 'accumulation') {
+      const active = state.balls.find((b) => !b.frozen);
+      if (active && typeof active.timeLeft === 'number') {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = active.timeLeft < 1.1 ? '#F87171' : '#34D399';
+        ctx.fillText(`${Math.max(0, active.timeLeft).toFixed(1)}s`, w - 54, 58);
+      }
+    } else if (state.stats.comboCount >= 5) {
       ctx.textAlign = 'right';
       ctx.fillStyle = visual.accentColor;
-      ctx.fillText(`×${state.stats.comboCount}`, w - 52, 54);
+      ctx.fillText(`×${state.stats.comboCount}`, w - 54, 58);
     }
     ctx.restore();
   }
@@ -279,16 +371,35 @@ function drawBall(
   b: SimulationState['balls'][number],
   glowIntensity: number,
   style: ProjectScene['visual']['style'],
-  borderWidth: number
+  borderWidth: number,
+  mode: ProjectScene['mode']
 ): void {
   ctx.save();
-  const displayColor = b.hitFlash > 0.35 ? '#FFFFFF' : b.color;
 
-  // Fast radial bloom halo (15x faster than ctx.shadowBlur, smoother look)
+  if (b.frozen) {
+    // Frozen obstacle ball in Accumulation mode
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#64748B';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.radius * 0.52, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  const displayColor = b.hitFlash > 0.35 && mode !== 'color' ? '#FFFFFF' : b.color;
+
   if (glowIntensity > 0.12) {
     const haloR = b.radius * (1.55 + glowIntensity * 0.55);
-    const halo = ctx.createRadialGradient(b.x, b.y, b.radius * 0.3, b.x, b.y, haloR);
-    halo.addColorStop(0, `${b.color}${glowIntensity > 1 ? '66' : '44'}`);
+    const halo = ctx.createRadialGradient(b.x, b.y, b.radius * 0.25, b.x, b.y, haloR);
+    halo.addColorStop(0, `${b.color.startsWith('#') ? b.color : '#FFFFFF'}${glowIntensity > 1 ? '55' : '38'}`);
     halo.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = halo;
     ctx.beginPath();
@@ -310,20 +421,38 @@ function drawBall(
       b.y,
       b.radius
     );
-    grad.addColorStop(0, 'rgba(255,255,255,0.48)');
-    grad.addColorStop(0.55, 'rgba(255,255,255,0.0)');
-    grad.addColorStop(1, 'rgba(0,0,0,0.28)');
+    grad.addColorStop(0, 'rgba(255,255,255,0.45)');
+    grad.addColorStop(0.55, 'rgba(255,255,255,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.25)');
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  if (borderWidth > 0 && style === 'minimal') {
+  if (mode === 'color') {
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (borderWidth > 0 && style === 'minimal') {
     ctx.strokeStyle = 'rgba(0,0,0,0.35)';
     ctx.lineWidth = Math.max(2, borderWidth * 0.5);
     ctx.stroke();
   }
+
+  // Countdown ring right around active ball in Accumulation mode
+  if (mode === 'accumulation' && typeof b.timeLeft === 'number' && typeof b.maxTime === 'number' && b.maxTime > 0) {
+    const frac = Math.max(0, Math.min(1, b.timeLeft / b.maxTime));
+    ctx.strokeStyle = frac < 0.32 ? '#EF4444' : '#34D399';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.radius + 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+    ctx.stroke();
+  }
+
   ctx.restore();
 }
 
@@ -351,6 +480,131 @@ function drawPortalLinks(ctx: CanvasRenderingContext2D, objects: SceneObject[]):
   ctx.restore();
 }
 
+function drawSegmentedRing(
+  ctx: CanvasRenderingContext2D,
+  obj: SceneObject,
+  scene: ProjectScene,
+  state: SimulationState
+): void {
+  const segments = obj.segments;
+  if (!segments) return;
+  const r = obj.radius ?? 420;
+  const thick = obj.thickness ?? 24;
+  const glow = scene.visual.glowIntensity;
+  const isTarget = scene.mode === 'target';
+  const isShatter = scene.mode === 'shatter';
+
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i];
+    if (s.broken) continue;
+
+    const ws = s.startAngle + obj.angle;
+    const we = s.endAngle + obj.angle;
+    const mid = (ws + we) * 0.5;
+    const isNextTarget = isTarget && s.orderNumber === state.stats.nextTargetOrder;
+    const segGlow = glow + s.flash * 0.9 + (isNextTarget ? 0.65 + Math.sin(state.timeSec * 8) * 0.25 : 0);
+
+    ctx.save();
+    ctx.lineCap = 'butt';
+
+    if (s.isPortal) {
+      // Glowing portal arc on the ring wall
+      ctx.strokeStyle = s.color;
+      ctx.globalAlpha = 0.32;
+      ctx.lineWidth = thick + 24;
+      ctx.beginPath();
+      ctx.arc(obj.x, obj.y, r, ws, we);
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = thick + 4;
+      ctx.setLineDash([22, 12]);
+      ctx.lineDashOffset = -state.timeSec * 65 * (s.portalRole === 'b' ? -1 : 1);
+      ctx.beginPath();
+      ctx.arc(obj.x, obj.y, r, ws, we);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // White inner rim
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.globalAlpha = 0.65 + s.flash * 0.35;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(obj.x, obj.y, r, ws, we);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Remaining uses label
+      if (typeof s.usesLeft === 'number') {
+        const lx = obj.x + Math.cos(mid) * (r - thick - 28);
+        const ly = obj.y + Math.sin(mid) * (r - thick - 28);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '700 28px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(s.usesLeft), lx, ly);
+      }
+    } else {
+      // Regular / Target / Shatter / Color Match arc segment
+      if (segGlow > 0.2) {
+        ctx.strokeStyle = s.color;
+        ctx.globalAlpha = Math.min(0.45, 0.14 * segGlow);
+        ctx.lineWidth = thick + (isNextTarget ? 28 : 16);
+        ctx.beginPath();
+        ctx.arc(obj.x, obj.y, r, ws, we);
+        ctx.stroke();
+      }
+
+      ctx.globalAlpha = isTarget && !isNextTarget ? 0.58 : isShatter ? 0.55 + 0.45 * (s.hp / Math.max(1, s.maxHp)) : 1;
+      ctx.strokeStyle = s.flash > 0.3 ? '#FFFFFF' : s.color;
+      ctx.lineWidth = thick;
+      ctx.beginPath();
+      ctx.arc(obj.x, obj.y, r, ws, we);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Crack notches for damaged Shatter segments
+      if (isShatter && s.hp < s.maxHp) {
+        ctx.strokeStyle = '#07090F';
+        ctx.lineWidth = 3.5;
+        const cracks = s.maxHp - s.hp;
+        for (let c = 1; c <= cracks; c++) {
+          const ca = ws + ((we - ws) * c) / (cracks + 1);
+          const x1 = obj.x + Math.cos(ca) * (r - thick * 0.55);
+          const y1 = obj.y + Math.sin(ca) * (r - thick * 0.55);
+          const x2 = obj.x + Math.cos(ca + 0.03) * (r + thick * 0.55);
+          const y2 = obj.y + Math.sin(ca + 0.03) * (r + thick * 0.55);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+      }
+
+      // Labels inside/near segments
+      if (isTarget && s.orderNumber !== undefined) {
+        const lx = obj.x + Math.cos(mid) * (r + thick + 24);
+        const ly = obj.y + Math.sin(mid) * (r + thick + 24);
+        ctx.fillStyle = isNextTarget ? '#FFFFFF' : 'rgba(255,255,255,0.65)';
+        ctx.font = `${isNextTarget ? '700 32px' : '600 24px'} "JetBrains Mono", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(s.orderNumber), lx, ly);
+      } else if (isShatter && s.maxHp > 1) {
+        const lx = obj.x + Math.cos(mid) * r;
+        const ly = obj.y + Math.sin(mid) * r;
+        ctx.fillStyle = '#0A0D14';
+        ctx.font = '700 20px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(s.hp), lx, ly);
+      }
+    }
+
+    ctx.restore();
+  }
+}
+
 function drawSceneObject(
   ctx: CanvasRenderingContext2D,
   obj: SceneObject,
@@ -366,43 +620,47 @@ function drawSceneObject(
   ctx.save();
 
   if (obj.type === 'ring') {
-    const r = obj.radius ?? 360;
-    const thick = obj.thickness ?? 14;
-    const gap = obj.gapAngle ?? 0;
-    const center = obj.gapCenter ?? 0;
-    const ringGlow = glow + flash * 0.9;
-    ctx.lineCap = 'round';
-    const traceArc = () => {
-      ctx.beginPath();
-      if (gap > 0.005) {
-        ctx.arc(obj.x, obj.y, r, center + gap * 0.5, center - gap * 0.5 + Math.PI * 2);
-      } else {
-        ctx.arc(obj.x, obj.y, r, 0, Math.PI * 2);
+    if (obj.segments && obj.segments.length > 0) {
+      drawSegmentedRing(ctx, obj, scene, state);
+    } else {
+      const r = obj.radius ?? 360;
+      const thick = obj.thickness ?? 14;
+      const gap = obj.gapAngle ?? 0;
+      const center = obj.gapCenter ?? 0;
+      const ringGlow = glow + flash * 0.9;
+      ctx.lineCap = 'round';
+      const traceArc = () => {
+        ctx.beginPath();
+        if (gap > 0.005) {
+          ctx.arc(obj.x, obj.y, r, center + gap * 0.5, center - gap * 0.5 + Math.PI * 2);
+        } else {
+          ctx.arc(obj.x, obj.y, r, 0, Math.PI * 2);
+        }
+      };
+      if (ringGlow > 0.15) {
+        ctx.strokeStyle = obj.color;
+        ctx.globalAlpha = Math.min(0.36, 0.12 * ringGlow);
+        ctx.lineWidth = thick + 24 * ringGlow;
+        traceArc();
+        ctx.stroke();
+        ctx.globalAlpha = Math.min(0.55, 0.2 * ringGlow);
+        ctx.lineWidth = thick + 10 * ringGlow;
+        traceArc();
+        ctx.stroke();
+        ctx.globalAlpha = 1;
       }
-    };
-    if (ringGlow > 0.15) {
-      ctx.strokeStyle = obj.color;
-      ctx.globalAlpha = Math.min(0.36, 0.12 * ringGlow);
-      ctx.lineWidth = thick + 24 * ringGlow;
+      ctx.lineWidth = thick;
+      ctx.strokeStyle = color;
       traceArc();
       ctx.stroke();
-      ctx.globalAlpha = Math.min(0.55, 0.2 * ringGlow);
-      ctx.lineWidth = thick + 10 * ringGlow;
-      traceArc();
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-    ctx.lineWidth = thick;
-    ctx.strokeStyle = color;
-    traceArc();
-    ctx.stroke();
-    if (flash > 0.15) {
-      ctx.globalAlpha = flash * 0.5;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = Math.max(2, thick * 0.38);
-      traceArc();
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+      if (flash > 0.15) {
+        ctx.globalAlpha = flash * 0.5;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = Math.max(2, thick * 0.38);
+        traceArc();
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
     }
   } else if (obj.type === 'wall' || obj.type === 'platform' || obj.type === 'spinner') {
     ctx.translate(obj.x, obj.y);
@@ -506,13 +764,6 @@ function drawSceneObject(
     ctx.beginPath();
     ctx.arc(obj.x, obj.y, r * 0.22, 0, Math.PI * 2);
     ctx.fill();
-    if ((obj.targetHitCount ?? 0) > 0) {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 22px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(obj.targetHitCount), obj.x, obj.y + r + 24);
-    }
   } else if (obj.type === 'portal') {
     const r = obj.radius ?? 68;
     const pulse = 1 + Math.sin(state.timeSec * 6) * 0.06;
@@ -571,7 +822,6 @@ function drawSceneObject(
 
   ctx.restore();
 
-  // Selection bounding highlight in edit mode
   if (selected && editMode) {
     ctx.save();
     ctx.translate(obj.x, obj.y);

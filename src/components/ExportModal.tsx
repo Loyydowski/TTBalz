@@ -227,7 +227,7 @@ export function ExportModal({
               />
 
               <p className="text-[11px] text-[#8C98AC] leading-relaxed">
-                Rendering działa lokalnie i deterministycznie — każda klatka jest obliczana dokładnie przy seed {scene.physics.seed}. Brak znaków wodnych, brak limitów.
+                Rendering działa lokalnie i deterministycznie: każda klatka jest obliczana dokładnie przy seed {scene.physics.seed}. Brak znaków wodnych, brak limitów.
               </p>
             </div>
           )}

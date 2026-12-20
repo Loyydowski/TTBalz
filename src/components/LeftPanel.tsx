@@ -27,6 +27,9 @@ interface LeftPanelProps {
   onSelectObject: (id: string | null) => void;
   onToggleObjectEnabled: (id: string) => void;
   onDeleteObject: (id: string) => void;
+  forcedTab?: 'modes' | 'objects';
+  hideTabBar?: boolean;
+  embedded?: boolean;
 }
 
 const OBJECT_PALETTE: Array<{
@@ -56,45 +59,57 @@ export function LeftPanel({
   onSelectObject,
   onToggleObjectEnabled,
   onDeleteObject,
+  forcedTab,
+  hideTabBar = false,
+  embedded = false,
 }: LeftPanelProps) {
-  const [tab, setTab] = useState<'modes' | 'objects'>('modes');
+  const [internalTab, setInternalTab] = useState<'modes' | 'objects'>('modes');
+  const tab = forcedTab ?? internalTab;
 
   return (
-    <aside className="w-full lg:w-[264px] shrink-0 bg-[#14171D] border-b lg:border-b-0 lg:border-r border-[#242A36] flex flex-col min-h-0">
+    <aside
+      className={
+        embedded
+          ? 'w-full flex-1 bg-[#14171D] flex flex-col min-h-0'
+          : 'w-[264px] shrink-0 bg-[#14171D] border-r border-[#242A36] flex flex-col min-h-0'
+      }
+    >
       {/* Segmented panel tabs */}
-      <div className="p-2.5 border-b border-[#222732] shrink-0">
-        <div className="grid grid-cols-2 gap-1 p-0.5 bg-[#0D0F13] rounded-md" role="tablist" aria-label="Panel lewy">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'modes'}
-            onClick={() => setTab('modes')}
-            className={`py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-              tab === 'modes'
-                ? 'bg-[#222732] text-white'
-                : 'text-[#8C98AC] hover:text-[#D1D7E2]'
-            }`}
-          >
-            Tryby ({GAME_MODES.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'objects'}
-            onClick={() => setTab('objects')}
-            className={`py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-              tab === 'objects'
-                ? 'bg-[#222732] text-white'
-                : 'text-[#8C98AC] hover:text-[#D1D7E2]'
-            }`}
-          >
-            Obiekty ({objects.length})
-          </button>
+      {!hideTabBar && (
+        <div className="p-2.5 border-b border-[#222732] shrink-0">
+          <div className="grid grid-cols-2 gap-1 p-0.5 bg-[#0D0F13] rounded-md" role="tablist" aria-label="Panel lewy">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'modes'}
+              onClick={() => setInternalTab('modes')}
+              className={`py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                tab === 'modes'
+                  ? 'bg-[#222732] text-white'
+                  : 'text-[#8C98AC] hover:text-[#D1D7E2]'
+              }`}
+            >
+              Tryby ({GAME_MODES.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'objects'}
+              onClick={() => setInternalTab('objects')}
+              className={`py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                tab === 'objects'
+                  ? 'bg-[#222732] text-white'
+                  : 'text-[#8C98AC] hover:text-[#D1D7E2]'
+              }`}
+            >
+              Obiekty ({objects.length})
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Scrollable content */}
-      <div className="flex-1 overflow-y-auto px-2.5 py-2.5">
+      <div className="flex-1 overflow-y-auto px-2.5 py-2.5 overscroll-contain">
         {tab === 'modes' ? (
           <div className="space-y-1">
             {GAME_MODES.map((mode) => {

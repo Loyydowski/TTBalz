@@ -4,6 +4,7 @@ import {
   BallEntity,
   Particle,
   ProjectScene,
+  RingSegment,
   SceneObject,
   SimulationState,
   SoundEvent,
@@ -22,6 +23,11 @@ function normalizeAngle(a: number): number {
   return res;
 }
 
+function normalizeAnglePositive(a: number): number {
+  const res = a % (Math.PI * 2);
+  return res < 0 ? res + Math.PI * 2 : res;
+}
+
 function angleInGap(angle: number, gapCenter: number, gapAngle: number): boolean {
   if (gapAngle <= 0.001) return false;
   const diff = Math.abs(normalizeAngle(angle - gapCenter));
@@ -35,7 +41,6 @@ function pushSound(
   pitchIndex: number
 ): void {
   const clamped = clamp(intensity, 0.05, 1);
-  // Deduplicate excessive simultaneous identical events in same frame
   let sameCount = 0;
   for (let i = state.pendingEvents.length - 1; i >= 0; i--) {
     if (state.pendingEvents[i].category === category) sameCount++;
@@ -68,7 +73,7 @@ function spawnParticles(
   const scaledCount = Math.max(0, Math.round(count * intensity));
   if (scaledCount === 0) return;
   for (let i = 0; i < scaledCount; i++) {
-    if (state.particles.length > 650) {
+    if (state.particles.length > 720) {
       state.particles.shift();
     }
     if (kind === 'ring') {
@@ -79,9 +84,9 @@ function spawnParticles(
         vy: 0,
         size: 16,
         color,
-        alpha: 0.9,
+        alpha: 0.92,
         life: 0,
-        maxLife: 0.42,
+        maxLife: 0.45,
         kind: 'ring',
         angle: 0,
         spin: 0,
@@ -89,20 +94,89 @@ function spawnParticles(
       continue;
     }
     const ang = nextRandom(rng) * Math.PI * 2;
-    const spd = randomRange(rng, 80, kind === 'shard' ? 480 : 340) * speedScale;
+    const spd = randomRange(rng, 90, kind === 'shard' ? 500 : 360) * speedScale;
     state.particles.push({
       x,
       y,
       vx: Math.cos(ang) * spd,
       vy: Math.sin(ang) * spd,
-      size: kind === 'shard' ? randomRange(rng, 7, 16) : randomRange(rng, 3, 7),
+      size: kind === 'shard' ? randomRange(rng, 7, 17) : randomRange(rng, 3, 7),
       color,
       alpha: 1,
       life: 0,
-      maxLife: kind === 'shard' ? randomRange(rng, 0.45, 0.95) : randomRange(rng, 0.25, 0.6),
+      maxLife: kind === 'shard' ? randomRange(rng, 0.45, 0.95) : randomRange(rng, 0.28, 0.65),
       kind,
       angle: nextRandom(rng) * Math.PI * 2,
       spin: randomRange(rng, -9, 9),
+    });
+  }
+}
+
+function spawnRingBreakParticles(
+  state: SimulationState,
+  rng: { value: number },
+  cx: number,
+  cy: number,
+  radius: number,
+  color: string,
+  intensity: number
+): void {
+  const steps = Math.max(12, Math.round(28 * intensity));
+  for (let i = 0; i < steps; i++) {
+    if (state.particles.length > 760) state.particles.shift();
+    const ang = (i / steps) * Math.PI * 2 + randomRange(rng, -0.06, 0.06);
+    const px = cx + Math.cos(ang) * radius;
+    const py = cy + Math.sin(ang) * radius;
+    const spd = randomRange(rng, 160, 460);
+    state.particles.push({
+      x: px,
+      y: py,
+      vx: Math.cos(ang) * spd + randomRange(rng, -80, 80),
+      vy: Math.sin(ang) * spd + randomRange(rng, -80, 80),
+      size: randomRange(rng, 8, 16),
+      color,
+      alpha: 1,
+      life: 0,
+      maxLife: randomRange(rng, 0.48, 0.92),
+      kind: 'shard',
+      angle: ang,
+      spin: randomRange(rng, -10, 10),
+    });
+  }
+}
+
+function spawnArcBreakParticles(
+  state: SimulationState,
+  rng: { value: number },
+  cx: number,
+  cy: number,
+  radius: number,
+  worldStart: number,
+  worldEnd: number,
+  color: string,
+  intensity: number
+): void {
+  const count = Math.max(6, Math.round(14 * intensity));
+  for (let i = 0; i < count; i++) {
+    if (state.particles.length > 760) state.particles.shift();
+    const frac = count <= 1 ? 0.5 : i / (count - 1);
+    const ang = worldStart + (worldEnd - worldStart) * frac;
+    const px = cx + Math.cos(ang) * radius;
+    const py = cy + Math.sin(ang) * radius;
+    const spd = randomRange(rng, 140, 420);
+    state.particles.push({
+      x: px,
+      y: py,
+      vx: Math.cos(ang) * spd + randomRange(rng, -90, 90),
+      vy: Math.sin(ang) * spd + randomRange(rng, -90, 90),
+      size: randomRange(rng, 7, 15),
+      color,
+      alpha: 1,
+      life: 0,
+      maxLife: randomRange(rng, 0.42, 0.85),
+      kind: 'shard',
+      angle: ang,
+      spin: randomRange(rng, -11, 11),
     });
   }
 }
@@ -124,16 +198,21 @@ function spawnBall(
   const speed = scene.physics.ballSpeed;
   const angle = nextRandom(rng) * Math.PI * 2;
   const radius = radiusOverride ?? scene.physics.ballSize;
+  const isPaint = scene.mode === 'paint';
+  const isAccum = scene.mode === 'accumulation';
+  const initialHue = isPaint ? 0 : (idx * 57 + randomRange(rng, -15, 15) + 360) % 360;
+  const color = colorOverride ?? (isPaint ? `hsl(${Math.round(initialHue)}, 95%, 62%)` : palette[idx]);
+
   const ball: BallEntity = {
     id: state.nextBallId++,
     x,
     y,
-    vx: vx ?? Math.cos(angle) * speed * randomRange(rng, 0.75, 1.15),
-    vy: vy ?? Math.sin(angle) * speed * randomRange(rng, 0.5, 1.05),
+    vx: vx ?? Math.cos(angle) * speed * randomRange(rng, 0.8, 1.15),
+    vy: vy ?? Math.sin(angle) * speed * randomRange(rng, 0.65, 1.05),
     radius,
     mass: Math.max(0.2, scene.physics.ballMass * (radius / 20) * (radius / 20)),
-    color: colorOverride ?? palette[idx],
-    hue: (idx * 57 + randomRange(rng, -15, 15) + 360) % 360,
+    color,
+    hue: initialHue,
     age: 0,
     bounces: 0,
     portalCooldown: 0,
@@ -142,19 +221,113 @@ function spawnBall(
     trail: [],
     alive: true,
     value: 1,
+    frozen: false,
+    ...(isAccum
+      ? {
+          timeLeft: scene.physics.freezeTimeSec,
+          maxTime: scene.physics.freezeTimeSec,
+        }
+      : {}),
+    escapedRingIds: [],
   };
   state.balls.push(ball);
   state.stats.totalSpawned++;
   return ball;
 }
 
+function initPaintGrid(scene: ProjectScene): {
+  grid: Uint8Array | null;
+  size: number;
+  totalCells: number;
+} {
+  if (scene.mode !== 'paint') {
+    return { grid: null, size: 0, totalCells: 0 };
+  }
+  const size = 80;
+  const grid = new Uint8Array(size * size);
+  let total = 0;
+  for (let gy = 0; gy < size; gy++) {
+    for (let gx = 0; gx < size; gx++) {
+      const nx = (gx + 0.5) / size - 0.5;
+      const ny = (gy + 0.5) / size - 0.5;
+      if (nx * nx + ny * ny <= 0.25) total++;
+    }
+  }
+  return { grid, size, totalCells: total };
+}
+
+function markPaintCoverage(
+  state: SimulationState,
+  ring: SceneObject,
+  x: number,
+  y: number,
+  radius: number
+): void {
+  if (!state.paintGrid || state.paintGridTotalCells <= 0) return;
+  const r = ring.radius ?? 440;
+  const size = state.paintGridSize;
+  const minX = ring.x - r;
+  const minY = ring.y - r;
+  const span = r * 2;
+  const cellSpan = span / size;
+
+  const gx0 = Math.max(0, Math.floor((x - radius - minX) / cellSpan));
+  const gx1 = Math.min(size - 1, Math.floor((x + radius - minX) / cellSpan));
+  const gy0 = Math.max(0, Math.floor((y - radius - minY) / cellSpan));
+  const gy1 = Math.min(size - 1, Math.floor((y + radius - minY) / cellSpan));
+  const rSq = radius * radius;
+
+  for (let gy = gy0; gy <= gy1; gy++) {
+    const cy = minY + (gy + 0.5) * cellSpan;
+    for (let gx = gx0; gx <= gx1; gx++) {
+      const idx = gy * size + gx;
+      if (state.paintGrid[idx] === 1) continue;
+      const nx = (gx + 0.5) / size - 0.5;
+      const ny = (gy + 0.5) / size - 0.5;
+      if (nx * nx + ny * ny > 0.25) continue;
+      const cx = minX + (gx + 0.5) * cellSpan;
+      const dx = cx - x;
+      const dy = cy - y;
+      if (dx * dx + dy * dy <= rSq) {
+        state.paintGrid[idx] = 1;
+        state.paintGridFilledCells++;
+      }
+    }
+  }
+
+  state.stats.paintCoveragePct = clamp(
+    (state.paintGridFilledCells / state.paintGridTotalCells) * 100,
+    0,
+    100
+  );
+}
+
 export function createInitialSimulation(scene: ProjectScene): SimulationState {
   const rng = { value: hashSeed(scene.physics.seed) };
   const objects: SceneObject[] = scene.objects.map((o) => ({
     ...o,
+    broken: false,
     hp: o.type === 'shatter_block' ? o.maxHp ?? o.hp ?? 3 : o.hp,
     targetHitCount: 0,
+    ...(o.segments
+      ? {
+          segments: o.segments.map((s) => ({
+            ...s,
+            broken: false,
+            flash: 0,
+            hp: s.maxHp,
+            usesLeft: s.maxUses,
+          })),
+        }
+      : {}),
   }));
+
+  const paintInit = initPaintGrid(scene);
+  const totalRingCount = objects.filter((o) => o.type === 'ring' && o.enabled !== false).length;
+  const totalSegTargets = objects.reduce(
+    (acc, o) => acc + (o.segments ? o.segments.filter((s) => s.orderNumber !== undefined).length : 0),
+    0
+  );
 
   const state: SimulationState = {
     frame: 0,
@@ -164,6 +337,12 @@ export function createInitialSimulation(scene: ProjectScene): SimulationState {
     objects,
     particles: [],
     paintMarks: [],
+    paintGrid: paintInit.grid,
+    paintGridSize: paintInit.size,
+    paintGridTotalCells: paintInit.totalCells,
+    paintGridFilledCells: 0,
+    bounceLines: [],
+    lastBouncePoint: null,
     soundEvents: [],
     pendingEvents: [],
     nextBallId: 1,
@@ -177,12 +356,25 @@ export function createInitialSimulation(scene: ProjectScene): SimulationState {
     objectFlashes: {},
     stats: {
       activeBalls: 0,
+      frozenBalls: 0,
       totalSpawned: 0,
       totalCollisions: 0,
       totalDestroyed: 0,
+      ringsBroken: 0,
+      totalRings: totalRingCount,
       targetsHit: 0,
-      totalTargets: objects.filter((o) => o.type === 'target' && o.enabled !== false).length,
-      blocksRemaining: objects.filter((o) => o.type === 'shatter_block' && o.enabled !== false).length,
+      totalTargets:
+        totalSegTargets || objects.filter((o) => o.type === 'target' && o.enabled !== false).length,
+      nextTargetOrder: 1,
+      blocksRemaining: objects.reduce(
+        (acc, o) =>
+          acc +
+          (o.type === 'shatter_block' && o.enabled !== false ? 1 : 0) +
+          (o.segments ? o.segments.filter((s) => !s.isPortal && !s.broken).length : 0),
+        0
+      ),
+      paintCoveragePct: 0,
+      linesCount: 0,
       comboCount: 0,
       score: 0,
       levelComplete: false,
@@ -207,18 +399,19 @@ export function createInitialSimulation(scene: ProjectScene): SimulationState {
         const frac = count === 1 ? 0.5 : i / Math.max(1, count);
         const ang =
           spread >= Math.PI * 1.95
-            ? frac * Math.PI * 2 + randomRange(rng, -0.18, 0.18)
-            : -Math.PI / 2 + (frac - 0.5) * spread + randomRange(rng, -0.1, 0.1);
-        const jitterX = randomRange(rng, -18, 18);
-        const jitterY = randomRange(rng, -18, 18);
+            ? frac * Math.PI * 2 + randomRange(rng, 0.25, 0.95)
+            : Math.PI * 0.5 + (frac - 0.5) * spread + randomRange(rng, -0.1, 0.1);
+        const jitterX = count === 1 ? 0 : randomRange(rng, -16, 16);
+        const jitterY = count === 1 ? 0 : randomRange(rng, -16, 16);
         spawnBall(
           state,
           scene,
           rng,
           em.x + jitterX,
           em.y + jitterY,
-          Math.cos(ang) * spd * randomRange(rng, 0.85, 1.15),
-          Math.sin(ang) * spd * randomRange(rng, 0.85, 1.15)
+          Math.cos(ang) * spd,
+          Math.sin(ang) * spd,
+          scene.mode === 'color' ? scene.visual.ballPalette[0] : undefined
         );
       }
     });
@@ -228,14 +421,14 @@ export function createInitialSimulation(scene: ProjectScene): SimulationState {
         state,
         scene,
         rng,
-        WORLD_WIDTH * 0.5 + randomRange(rng, -120, 120),
-        WORLD_HEIGHT * 0.35 + randomRange(rng, -80, 80)
+        WORLD_WIDTH * 0.5 + randomRange(rng, -80, 80),
+        WORLD_HEIGHT * 0.48 + randomRange(rng, -60, 60)
       );
     }
   }
 
   state.rngState = rng.value;
-  state.stats.activeBalls = state.balls.length;
+  state.stats.activeBalls = state.balls.filter((b) => !b.frozen).length;
   return state;
 }
 
@@ -256,7 +449,7 @@ function onBallBounceEffect(
   ball.bounces++;
   ball.hitFlash = scene.visual.collisionFlash;
   state.stats.totalCollisions++;
-  state.comboTimer = 0.85;
+  state.comboTimer = 0.9;
   state.stats.comboCount++;
   state.bgPulse = Math.min(1, state.bgPulse + 0.16);
 
@@ -264,11 +457,11 @@ function onBallBounceEffect(
     state.objectFlashes[sourceObj.id] = 1;
   }
 
-  const intensity = clamp(impactSpeed / 900, 0.12, 1);
+  const intensity = clamp(impactSpeed / 900, 0.14, 1);
   pushSound(state, 'wallBounce', intensity, ball.bounces + Math.floor(ball.id * 0.5));
 
-  if (state.stats.comboCount > 0 && state.stats.comboCount % 12 === 0) {
-    pushSound(state, 'combo', 0.65, state.stats.comboCount / 4);
+  if (state.stats.comboCount > 0 && state.stats.comboCount % 10 === 0) {
+    pushSound(state, 'combo', 0.68, state.stats.comboCount / 4);
   }
 
   const contactX = ball.x - nx * ball.radius;
@@ -282,58 +475,76 @@ function onBallBounceEffect(
     impactSpeed > 260 ? 5 : 2,
     'spark',
     scene.visual.particleIntensity,
-    clamp(impactSpeed / 650, 0.5, 1.5)
+    clamp(impactSpeed / 650, 0.5, 1.45)
   );
 
-  // Mode: Grow — increase radius per bounce
-  if (scene.mode === 'grow') {
-    const nextR = Math.min(scene.physics.maxBallRadius, ball.radius + scene.physics.growRate);
-    ball.radius = nextR;
-    ball.mass = Math.max(0.2, scene.physics.ballMass * (nextR / 20) * (nextR / 20));
-    addShake(state, 1.8, scene.visual.screenShake);
-    spawnParticles(state, rng, contactX, contactY, ball.color, 1, 'ring', scene.visual.particleIntensity);
-  }
-
-  // Mode: Color — shift hue & emit expanding chromatic wave
-  if (scene.mode === 'color') {
-    ball.hue = (ball.hue + 38 + nextRandom(rng) * 24) % 360;
-    ball.color = `hsl(${Math.round(ball.hue)}, 90%, 62%)`;
-    spawnParticles(state, rng, contactX, contactY, ball.color, 1, 'ring', scene.visual.particleIntensity);
-  }
-
-  // Mode: Multiply — bounce on platforms occasionally multiplies in Multiply mode
-  if (scene.mode === 'multiply' && sourceObj?.type === 'platform' && ball.gateCooldown <= 0) {
-    ball.gateCooldown = 0.55;
-    const toSpawn = Math.max(1, Math.min(3, Math.round(scene.physics.multiplyFactor) - 1));
-    let spawnedAny = false;
-    for (let k = 0; k < toSpawn; k++) {
-      const ang = Math.atan2(ball.vy, ball.vx) + randomRange(rng, -0.6, 0.6);
-      const spd = Math.hypot(ball.vx, ball.vy);
-      if (spawnBall(state, scene, rng, ball.x, ball.y, Math.cos(ang) * spd, Math.sin(ang) * spd)) {
-        spawnedAny = true;
+  // Lines mode: connect every bounce point by a glowing line
+  if (scene.mode === 'lines' && sourceObj?.type === 'ring') {
+    if (state.lastBouncePoint) {
+      const dist = Math.hypot(contactX - state.lastBouncePoint.x, contactY - state.lastBouncePoint.y);
+      if (dist > 36) {
+        if (state.bounceLines.length >= 260) {
+          state.bounceLines.shift();
+        }
+        const hue = (ball.bounces * 16 + state.hueShift) % 360;
+        state.bounceLines.push({
+          x1: state.lastBouncePoint.x,
+          y1: state.lastBouncePoint.y,
+          x2: contactX,
+          y2: contactY,
+          color: `hsl(${Math.round(hue)}, 92%, 65%)`,
+        });
+        state.stats.linesCount = state.bounceLines.length;
       }
     }
-    if (spawnedAny) {
-      pushSound(state, 'ballMultiplication', 0.75, state.balls.length);
-      spawnParticles(state, rng, ball.x, ball.y, ball.color, 1, 'ring', scene.visual.particleIntensity);
-    }
+    state.lastBouncePoint = { x: contactX, y: contactY };
   }
 
-  // Mode: Paint — deposit paint splash at contact point
-  if (scene.mode === 'paint') {
-    if (state.paintMarks.length > 2600) state.paintMarks.shift();
+  // Grow mode: increase radius per bounce smoothly up to ring interior limit
+  if (scene.mode === 'grow') {
+    const ring = state.objects.find((o) => o.type === 'ring' && !o.broken && o.enabled !== false);
+    const maxAllowed = ring
+      ? Math.min(scene.physics.maxBallRadius, (ring.radius ?? 430) - (ring.thickness ?? 14) * 0.5 - 6)
+      : scene.physics.maxBallRadius;
+    const nextR = Math.min(maxAllowed, ball.radius + scene.physics.growRate);
+    ball.radius = nextR;
+    ball.mass = Math.max(0.2, scene.physics.ballMass * (nextR / 20) * (nextR / 20));
+    addShake(state, 1.9, scene.visual.screenShake);
+    spawnParticles(state, rng, contactX, contactY, ball.color, 1, 'ring', scene.visual.particleIntensity);
+  }
+
+  // Paint mode: extra paint splash on impact
+  if (scene.mode === 'paint' && sourceObj?.type === 'ring') {
+    if (state.paintMarks.length > 3400) state.paintMarks.shift();
     state.paintMarks.push({
       x: contactX,
       y: contactY,
-      r: ball.radius * 0.9,
+      r: ball.radius * 0.95,
       color: ball.color,
-      alpha: 0.72,
+      alpha: 0.78,
     });
+    markPaintCoverage(state, sourceObj, ball.x, ball.y, ball.radius * 1.15);
   }
 
   if (impactSpeed > 620) {
-    addShake(state, 3.2, scene.visual.screenShake);
+    addShake(state, 3.0, scene.visual.screenShake);
   }
+}
+
+function findSegmentAtAngle(segments: RingSegment[], relAngle: number): RingSegment | null {
+  const a = normalizeAnglePositive(relAngle);
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i];
+    if (s.broken) continue;
+    const start = normalizeAnglePositive(s.startAngle);
+    const end = normalizeAnglePositive(s.endAngle);
+    if (start <= end) {
+      if (a >= start && a <= end) return s;
+    } else {
+      if (a >= start || a <= end) return s;
+    }
+  }
+  return null;
 }
 
 function resolveOBBCollision(
@@ -372,7 +583,6 @@ function resolveOBBCollision(
     lny = distY / dist;
     overlap = hitRadius - dist;
   } else {
-    // Ball center inside box — push out nearest face
     const ox = hw - Math.abs(localX);
     const oy = hh - Math.abs(localY);
     if (ox < oy) {
@@ -386,7 +596,6 @@ function resolveOBBCollision(
     }
   }
 
-  // Rotate normal back to world space
   const wCos = Math.cos(obj.angle);
   const wSin = Math.sin(obj.angle);
   const nx = lnx * wCos - lny * wSin;
@@ -395,7 +604,6 @@ function resolveOBBCollision(
   ball.x += nx * (overlap + 0.5);
   ball.y += ny * (overlap + 0.5);
 
-  // Tangent velocity from spinning bar
   let surfVx = 0;
   let surfVy = 0;
   if (obj.rotationSpeed && Math.abs(obj.rotationSpeed) > 0.001) {
@@ -418,7 +626,6 @@ function resolveOBBCollision(
     ball.vx -= (1 + restitution) * vn * nx;
     ball.vy -= (1 + restitution) * vn * ny;
 
-    // Subtle friction along tangent
     const tx = -ny;
     const ty = nx;
     const vt = rvx * tx + rvy * ty;
@@ -426,7 +633,6 @@ function resolveOBBCollision(
     ball.vx -= vt * friction * tx;
     ball.vy -= vt * friction * ty;
 
-    // Add gentle tangential impulse from spinner
     if (obj.rotationSpeed) {
       ball.vx += surfVx * 0.14;
       ball.vy += surfVy * 0.14;
@@ -446,7 +652,6 @@ function resolveBallToBallCollisions(
   const count = balls.length;
   if (count < 2) return;
 
-  // Spatial hash grid for fast O(N) collisions
   const cellSize = Math.max(40, scene.physics.ballSize * 2.5);
   const grid = new Map<number, number[]>();
 
@@ -464,7 +669,7 @@ function resolveBallToBallCollisions(
     bucket.push(i);
   }
 
-  const restitution = clamp(scene.physics.elasticity * scene.physics.bounceForce, 0.25, 1.12);
+  const restitution = clamp(scene.physics.elasticity * scene.physics.bounceForce, 0.35, 1.12);
 
   for (let i = 0; i < count; i++) {
     const a = balls[i];
@@ -483,10 +688,11 @@ function resolveBallToBallCollisions(
           if (j <= i) continue;
           const b = balls[j];
           if (!b.alive) continue;
+          if (a.frozen && b.frozen) continue;
 
           const dx = b.x - a.x;
           const dy = b.y - a.y;
-          const minDist = (a.radius + b.radius) * Math.min(1.15, scene.physics.collisionSensitivity);
+          const minDist = (a.radius + b.radius) * Math.min(1.12, scene.physics.collisionSensitivity);
           const distSq = dx * dx + dy * dy;
 
           if (distSq >= minDist * minDist || distSq < 1e-6) continue;
@@ -496,9 +702,10 @@ function resolveBallToBallCollisions(
           const ny = dy / dist;
           const overlap = minDist - dist;
 
-          const invMa = 1 / Math.max(0.15, a.mass);
-          const invMb = 1 / Math.max(0.15, b.mass);
+          const invMa = a.frozen ? 0 : 1 / Math.max(0.15, a.mass);
+          const invMb = b.frozen ? 0 : 1 / Math.max(0.15, b.mass);
           const invSum = invMa + invMb;
+          if (invSum <= 0) continue;
 
           a.x -= nx * overlap * (invMa / invSum);
           a.y -= ny * overlap * (invMa / invSum);
@@ -516,27 +723,20 @@ function resolveBallToBallCollisions(
           b.vx += jImp * nx * invMb;
           b.vy += jImp * ny * invMb;
 
-          if (Math.abs(vn) > 130) {
+          if (Math.abs(vn) > 120) {
             state.stats.totalCollisions++;
-            const intensity = clamp(Math.abs(vn) / 1000, 0.08, 0.9);
+            const intensity = clamp(Math.abs(vn) / 950, 0.08, 0.9);
             pushSound(state, 'ballCollision', intensity, a.id + b.id);
-            a.hitFlash = Math.max(a.hitFlash, scene.visual.collisionFlash * 0.6);
-            b.hitFlash = Math.max(b.hitFlash, scene.visual.collisionFlash * 0.6);
-            if (scene.mode === 'color') {
-              const avgHue = (a.hue + b.hue) * 0.5;
-              a.hue = (avgHue + 28) % 360;
-              b.hue = (avgHue + 188) % 360;
-              a.color = `hsl(${Math.round(a.hue)}, 90%, 62%)`;
-              b.color = `hsl(${Math.round(b.hue)}, 90%, 62%)`;
-            }
-            if (Math.abs(vn) > 360) {
+            a.hitFlash = Math.max(a.hitFlash, scene.visual.collisionFlash * 0.65);
+            b.hitFlash = Math.max(b.hitFlash, scene.visual.collisionFlash * 0.65);
+            if (Math.abs(vn) > 340) {
               spawnParticles(
                 state,
                 rng,
                 (a.x + b.x) * 0.5,
                 (a.y + b.y) * 0.5,
-                a.color,
-                2,
+                a.frozen ? b.color : a.color,
+                3,
                 'spark',
                 scene.visual.particleIntensity * 0.7
               );
@@ -546,6 +746,217 @@ function resolveBallToBallCollisions(
       }
     }
   }
+}
+
+function handleSegmentedRingCollision(
+  state: SimulationState,
+  scene: ProjectScene,
+  rng: { value: number },
+  ball: BallEntity,
+  obj: SceneObject,
+  curDist: number,
+  prevDist: number,
+  curDx: number,
+  curDy: number,
+  worldAngle: number
+): boolean {
+  const segments = obj.segments;
+  if (!segments || segments.length === 0) return false;
+
+  const ringR = obj.radius ?? 420;
+  const thick = (obj.thickness ?? 24) * 0.5;
+  const innerBound = ringR - thick - ball.radius;
+  const outerBound = ringR + thick + ball.radius;
+
+  const isInsideHit = prevDist < ringR && curDist > innerBound;
+  const isOutsideHit = prevDist >= ringR && curDist < outerBound;
+  if (!isInsideHit && !isOutsideHit) return false;
+
+  const relAngle = worldAngle - obj.angle;
+  const seg = findSegmentAtAngle(segments, relAngle);
+  if (!seg) {
+    // Open gap where segment was broken
+    return false;
+  }
+
+  // Handle Portal segment on ring wall
+  if (seg.isPortal && seg.portalPairId && ball.portalCooldown <= 0) {
+    const otherRole = seg.portalRole === 'a' ? 'b' : 'a';
+    const twin = segments.find(
+      (s) => s.isPortal && s.portalPairId === seg.portalPairId && s.portalRole === otherRole && !s.broken
+    );
+    if (twin) {
+      const exitMidRel = (twin.startAngle + twin.endAngle) * 0.5;
+      const exitWorld = exitMidRel + obj.angle;
+      const spawnDist = ringR - thick - ball.radius - 10;
+      const prevSpeed = Math.hypot(ball.vx, ball.vy);
+      const exitSpeed = clamp(prevSpeed * scene.physics.portalBoost, 520, 1450);
+
+      // Launch cleanly inward with slight deterministic variance
+      const inwardAngle = exitWorld + Math.PI + randomRange(rng, -0.35, 0.35);
+
+      spawnParticles(state, rng, ball.x, ball.y, seg.color, 12, 'spark', scene.visual.particleIntensity, 1.2);
+      ball.x = obj.x + Math.cos(exitWorld) * spawnDist;
+      ball.y = obj.y + Math.sin(exitWorld) * spawnDist;
+      ball.vx = Math.cos(inwardAngle) * exitSpeed;
+      ball.vy = Math.sin(inwardAngle) * exitSpeed;
+      ball.trail = [];
+      ball.portalCooldown = 0.28;
+      seg.flash = 1;
+      twin.flash = 1;
+
+      spawnParticles(state, rng, ball.x, ball.y, twin.color, 14, 'spark', scene.visual.particleIntensity, 1.2);
+      spawnParticles(state, rng, ball.x, ball.y, twin.color, 1, 'ring', scene.visual.particleIntensity);
+      pushSound(state, 'portalTeleportation', 0.9, 10);
+      addShake(state, 4.0, scene.visual.screenShake);
+
+      if (typeof seg.usesLeft === 'number') {
+        seg.usesLeft = Math.max(0, seg.usesLeft - 1);
+        twin.usesLeft = seg.usesLeft;
+        if (seg.usesLeft <= 0) {
+          seg.broken = true;
+          twin.broken = true;
+          spawnArcBreakParticles(
+            state,
+            rng,
+            obj.x,
+            obj.y,
+            ringR,
+            seg.startAngle + obj.angle,
+            seg.endAngle + obj.angle,
+            seg.color,
+            scene.visual.particleIntensity
+          );
+          spawnArcBreakParticles(
+            state,
+            rng,
+            obj.x,
+            obj.y,
+            ringR,
+            twin.startAngle + obj.angle,
+            twin.endAngle + obj.angle,
+            twin.color,
+            scene.visual.particleIntensity
+          );
+          pushSound(state, 'levelCompletion', 0.95, 14);
+          addShake(state, 8.5, scene.visual.screenShake);
+        }
+      }
+      return true;
+    }
+  }
+
+  // Standard physical reflection against the arc segment
+  const nx = isInsideHit ? -curDx / curDist : curDx / curDist;
+  const ny = isInsideHit ? -curDy / curDist : curDy / curDist;
+  ball.x = obj.x + (curDx / curDist) * (isInsideHit ? innerBound : outerBound);
+  ball.y = obj.y + (curDy / curDist) * (isInsideHit ? innerBound : outerBound);
+  const vn = ball.vx * nx + ball.vy * ny;
+  if (vn < 0) {
+    const rest = clamp(
+      scene.physics.elasticity * (obj.elasticity ?? 1) * scene.physics.bounceForce,
+      0.35,
+      1.2
+    );
+    ball.vx -= (1 + rest) * vn * nx;
+    ball.vy -= (1 + rest) * vn * ny;
+  }
+
+  seg.flash = 1;
+  onBallBounceEffect(state, scene, rng, ball, nx, ny, Math.abs(vn), obj);
+
+  // Mode: Target (numbered segments must break in strict ascending order)
+  if (scene.mode === 'target' && seg.orderNumber !== undefined) {
+    if (seg.orderNumber === state.stats.nextTargetOrder) {
+      seg.broken = true;
+      state.stats.targetsHit++;
+      state.stats.nextTargetOrder++;
+      state.stats.score += 100;
+      addShake(state, 7.0, scene.visual.screenShake);
+      pushSound(state, 'targetHit', 0.95, state.stats.targetsHit + 3);
+      spawnArcBreakParticles(
+        state,
+        rng,
+        obj.x,
+        obj.y,
+        ringR,
+        seg.startAngle + obj.angle,
+        seg.endAngle + obj.angle,
+        seg.color,
+        scene.visual.particleIntensity
+      );
+      if (state.stats.targetsHit >= state.stats.totalTargets && !state.stats.levelComplete) {
+        state.stats.levelComplete = true;
+        pushSound(state, 'levelCompletion', 1, 16);
+      }
+    }
+    return true;
+  }
+
+  // Mode: Shatter (HP segments crack and shatter)
+  if (scene.mode === 'shatter' && !seg.isPortal) {
+    seg.hp = Math.max(0, seg.hp - 1);
+    if (seg.hp <= 0) {
+      seg.broken = true;
+      state.stats.score += 150;
+      state.stats.blocksRemaining = Math.max(0, state.stats.blocksRemaining - 1);
+      addShake(state, 7.5, scene.visual.screenShake);
+      pushSound(state, 'ballDestruction', 0.92, seg.maxHp + 4);
+      spawnArcBreakParticles(
+        state,
+        rng,
+        obj.x,
+        obj.y,
+        ringR,
+        seg.startAngle + obj.angle,
+        seg.endAngle + obj.angle,
+        seg.color,
+        scene.visual.particleIntensity
+      );
+      if (state.stats.blocksRemaining === 0 && !state.stats.levelComplete) {
+        state.stats.levelComplete = true;
+        pushSound(state, 'levelCompletion', 1, 16);
+      }
+    } else {
+      spawnParticles(state, rng, ball.x, ball.y, seg.color, 6, 'shard', scene.visual.particleIntensity, 0.8);
+    }
+    return true;
+  }
+
+  // Mode: Color Match (break segment if colour matches, then change ball colour on every bounce)
+  if (scene.mode === 'color') {
+    if (ball.color.toLowerCase() === seg.color.toLowerCase()) {
+      seg.broken = true;
+      state.stats.score += 200;
+      addShake(state, 7.5, scene.visual.screenShake);
+      pushSound(state, 'targetHit', 0.95, 11);
+      spawnArcBreakParticles(
+        state,
+        rng,
+        obj.x,
+        obj.y,
+        ringR,
+        seg.startAngle + obj.angle,
+        seg.endAngle + obj.angle,
+        seg.color,
+        scene.visual.particleIntensity
+      );
+      const remainingSegs = segments.filter((s) => !s.broken);
+      if (remainingSegs.length === 0 && !state.stats.levelComplete) {
+        state.stats.levelComplete = true;
+        pushSound(state, 'levelCompletion', 1, 16);
+      }
+    }
+    // Change ball colour on every bounce to one of the remaining segment colours
+    const activeColors = Array.from(new Set(segments.filter((s) => !s.broken).map((s) => s.color)));
+    if (activeColors.length > 0) {
+      const nextColor = activeColors[Math.floor(nextRandom(rng) * activeColors.length)];
+      ball.color = nextColor;
+    }
+    return true;
+  }
+
+  return true;
 }
 
 export function stepSimulation(
@@ -559,9 +970,8 @@ export function stepSimulation(
 
   state.frame++;
   state.timeSec += fixedDt;
-  state.hueShift = (state.hueShift + dt * 28 * scene.visual.colorTransitionSpeed) % 360;
+  state.hueShift = (state.hueShift + dt * 62 * Math.max(0.4, scene.visual.colorTransitionSpeed)) % 360;
 
-  // Decay screen shake & pulse
   state.shakeAmount *= Math.pow(0.015, fixedDt);
   if (state.shakeAmount < 0.05) state.shakeAmount = 0;
   state.shakeOffsetX = state.shakeAmount > 0 ? randomRange(rng, -state.shakeAmount, state.shakeAmount) : 0;
@@ -578,7 +988,15 @@ export function stepSimulation(
     if (state.objectFlashes[key] <= 0) delete state.objectFlashes[key];
   }
 
-  // Emitter spawning over time
+  for (const obj of state.objects) {
+    if (obj.segments) {
+      for (const s of obj.segments) {
+        if (s.flash > 0) s.flash = Math.max(0, s.flash - fixedDt * 5);
+      }
+    }
+  }
+
+  // Emitter spawning over time (e.g. Math mode)
   if (scene.physics.spawnRate > 0 && state.balls.length < scene.physics.maxBalls) {
     const emitters = scene.objects.filter((o) => o.type === 'ball_emitter' && o.enabled !== false);
     if (emitters.length > 0) {
@@ -602,39 +1020,65 @@ export function stepSimulation(
     }
   }
 
-  // Substeps for stable, tunneling-free physics
   const substeps = 3;
   const subDt = dt / substeps;
-  const portalMap = new Map<string, SceneObject>();
-  for (const obj of state.objects) {
-    if (obj.type === 'portal' && obj.portalPairId && obj.enabled !== false) {
-      portalMap.set(`${obj.portalPairId}:${obj.portalRole ?? 'a'}`, obj);
-    }
-  }
-
-  const maxSpeed = 2100;
+  const maxSpeed = 2000;
   const accelFactor = 1 + scene.physics.ballAcceleration * subDt;
 
   for (let s = 0; s < substeps; s++) {
-    // Rotate dynamic objects
+    // Rotate dynamic objects and ring segments
     for (const obj of state.objects) {
-      if (obj.enabled === false) continue;
+      if (obj.enabled === false || obj.broken) continue;
       if (obj.rotationSpeed && (obj.type === 'spinner' || obj.type === 'platform')) {
         obj.angle = normalizeAngle(obj.angle + obj.rotationSpeed * subDt);
       } else if (obj.rotationSpeed && obj.type === 'ring') {
+        obj.angle = normalizeAngle(obj.angle + obj.rotationSpeed * subDt);
         obj.gapCenter = normalizeAngle((obj.gapCenter ?? 0) + obj.rotationSpeed * subDt);
       }
     }
 
-    // Update balls
+    const portalMap = new Map<string, SceneObject>();
+    for (const obj of state.objects) {
+      if (obj.type === 'portal' && obj.portalPairId && obj.enabled !== false) {
+        portalMap.set(`${obj.portalPairId}:${obj.portalRole ?? 'a'}`, obj);
+      }
+    }
+
     for (let i = 0; i < state.balls.length; i++) {
       const ball = state.balls[i];
-      if (!ball.alive) continue;
+      if (!ball.alive || ball.frozen) continue;
 
       ball.age += subDt;
       if (ball.portalCooldown > 0) ball.portalCooldown -= subDt;
       if (ball.gateCooldown > 0) ball.gateCooldown -= subDt;
       if (ball.hitFlash > 0) ball.hitFlash = Math.max(0, ball.hitFlash - subDt * 4.5);
+
+      // Paint mode continuous rainbow hue cycling
+      if (scene.mode === 'paint') {
+        ball.hue = (ball.hue + subDt * 135) % 360;
+        ball.color = `hsl(${Math.round(ball.hue)}, 95%, 60%)`;
+      }
+
+      // Accumulation mode countdown timer
+      if (scene.mode === 'accumulation' && typeof ball.timeLeft === 'number') {
+        ball.timeLeft -= subDt;
+        if (ball.timeLeft <= 0) {
+          ball.frozen = true;
+          ball.vx = 0;
+          ball.vy = 0;
+          ball.timeLeft = 0;
+          state.stats.frozenBalls++;
+          pushSound(state, 'spikeCollision', 0.65, state.stats.frozenBalls);
+          spawnParticles(state, rng, ball.x, ball.y, '#94A3B8', 8, 'spark', scene.visual.particleIntensity, 0.7);
+          const emitter = state.objects.find((o) => o.type === 'ball_emitter');
+          const sx = emitter ? emitter.x : WORLD_WIDTH * 0.5;
+          const sy = emitter ? emitter.y : WORLD_HEIGHT * 0.46;
+          if (state.balls.length < scene.physics.maxBalls) {
+            spawnBall(state, scene, rng, sx + randomRange(rng, -24, 24), sy + randomRange(rng, -24, 24));
+          }
+          continue;
+        }
+      }
 
       ball.vy += scene.physics.gravity * subDt;
       ball.vx *= accelFactor;
@@ -652,7 +1096,7 @@ export function stepSimulation(
       ball.x += ball.vx * subDt;
       ball.y += ball.vy * subDt;
 
-      // World canvas walls (9:16 frame boundaries)
+      // World canvas walls
       const frameElasticity = clamp(scene.physics.elasticity * scene.physics.bounceForce, 0.35, 1.15);
       if (ball.x - ball.radius < 20) {
         ball.x = 20 + ball.radius;
@@ -675,25 +1119,17 @@ export function stepSimulation(
           onBallBounceEffect(state, scene, rng, ball, 0, 1, Math.abs(ball.vy));
         }
       } else if (ball.y + ball.radius > WORLD_HEIGHT - 20) {
-        // In Lines mode loop balls smoothly back to the top
-        if (scene.mode === 'lines') {
-          ball.y = 140;
-          ball.x = 200 + nextRandom(rng) * 320;
-          ball.vy = Math.max(200, Math.abs(ball.vy) * 0.6);
-          ball.trail = [];
-        } else {
-          ball.y = WORLD_HEIGHT - 20 - ball.radius;
-          if (ball.vy > 0) {
-            ball.vy = -ball.vy * frameElasticity;
-            onBallBounceEffect(state, scene, rng, ball, 0, -1, Math.abs(ball.vy));
-          }
+        ball.y = WORLD_HEIGHT - 20 - ball.radius;
+        if (ball.vy > 0) {
+          ball.vy = -ball.vy * frameElasticity;
+          onBallBounceEffect(state, scene, rng, ball, 0, -1, Math.abs(ball.vy));
         }
       }
 
       // Scene objects interaction
       for (let oi = state.objects.length - 1; oi >= 0; oi--) {
         const obj = state.objects[oi];
-        if (obj.enabled === false) continue;
+        if (obj.enabled === false || obj.broken) continue;
 
         if (obj.type === 'wall' || obj.type === 'platform' || obj.type === 'spinner') {
           resolveOBBCollision(state, scene, rng, ball, obj);
@@ -707,13 +1143,29 @@ export function stepSimulation(
           const prevDist = Math.hypot(prevDx, prevDy);
           const curDist = Math.hypot(curDx, curDy);
           const ang = Math.atan2(curDy, curDx);
+
+          if (obj.segments && obj.segments.length > 0 && curDist > 1e-4) {
+            handleSegmentedRingCollision(
+              state,
+              scene,
+              rng,
+              ball,
+              obj,
+              curDist,
+              prevDist,
+              curDx,
+              curDy,
+              ang
+            );
+            continue;
+          }
+
           const inGap = angleInGap(ang, obj.gapCenter ?? 0, obj.gapAngle ?? 0);
 
           if (!inGap && curDist > 1e-4) {
             const innerBound = ringR - thick - ball.radius;
             const outerBound = ringR + thick + ball.radius;
 
-            // Ball inside ring hitting inner wall
             if (prevDist < ringR && curDist > innerBound) {
               const nx = -curDx / curDist;
               const ny = -curDy / curDist;
@@ -731,7 +1183,6 @@ export function stepSimulation(
                 onBallBounceEffect(state, scene, rng, ball, nx, ny, Math.abs(vn), obj);
               }
             } else if (prevDist >= ringR && curDist < outerBound) {
-              // Ball outside ring hitting outer wall
               const nx = curDx / curDist;
               const ny = curDy / curDist;
               ball.x = obj.x + nx * outerBound;
@@ -748,31 +1199,44 @@ export function stepSimulation(
                 onBallBounceEffect(state, scene, rng, ball, nx, ny, Math.abs(vn), obj);
               }
             }
-          } else if (inGap && prevDist < ringR && curDist >= ringR && ball.gateCooldown <= 0) {
-            // Escaped through the ring gap!
-            ball.gateCooldown = 0.8;
-            state.stats.score += 100;
-            state.objectFlashes[obj.id] = 1;
-            spawnParticles(state, rng, ball.x, ball.y, obj.color, 10, 'spark', scene.visual.particleIntensity, 1.3);
-            if (scene.mode === 'multiply') {
-              const count = Math.max(2, Math.min(4, Math.round(scene.physics.multiplyFactor)));
-              for (let k = 0; k < count; k++) {
-                const rAng = nextRandom(rng) * Math.PI * 2;
-                spawnBall(
-                  state,
-                  scene,
-                  rng,
-                  obj.x + randomRange(rng, -24, 24),
-                  obj.y + randomRange(rng, -24, 24),
-                  Math.cos(rAng) * scene.physics.ballSpeed,
-                  Math.sin(rAng) * scene.physics.ballSpeed
-                );
+          } else if (inGap && prevDist < ringR && curDist >= ringR) {
+            const already = ball.escapedRingIds?.includes(obj.id);
+            if (!already) {
+              ball.escapedRingIds = [...(ball.escapedRingIds ?? []), obj.id];
+              state.stats.score += 100;
+              state.objectFlashes[obj.id] = 1;
+
+              if (obj.breakable) {
+                obj.broken = true;
+                state.stats.ringsBroken++;
+                addShake(state, 8.5, scene.visual.screenShake);
+                spawnRingBreakParticles(state, rng, obj.x, obj.y, ringR, obj.color, scene.visual.particleIntensity);
+                spawnParticles(state, rng, ball.x, ball.y, obj.color, 1, 'ring', scene.visual.particleIntensity);
+                pushSound(state, 'ballDestruction', 0.9, state.stats.ringsBroken * 2);
+                if (state.stats.ringsBroken >= state.stats.totalRings && !state.stats.levelComplete) {
+                  state.stats.levelComplete = true;
+                  pushSound(state, 'levelCompletion', 1, 16);
+                }
+              } else if (scene.mode === 'multiply') {
+                const extra = Math.max(1, Math.min(4, Math.round(scene.physics.multiplyFactor)));
+                for (let k = 0; k < extra; k++) {
+                  const rAng = nextRandom(rng) * Math.PI * 2;
+                  spawnBall(
+                    state,
+                    scene,
+                    rng,
+                    obj.x + randomRange(rng, -24, 24),
+                    obj.y + randomRange(rng, -24, 24),
+                    Math.cos(rAng) * scene.physics.ballSpeed,
+                    Math.sin(rAng) * scene.physics.ballSpeed
+                  );
+                }
+                pushSound(state, 'ballMultiplication', 0.9, state.balls.length);
+                spawnParticles(state, rng, ball.x, ball.y, obj.color, 10, 'spark', scene.visual.particleIntensity, 1.3);
+              } else {
+                pushSound(state, 'levelCompletion', 0.85, 12);
+                spawnParticles(state, rng, ball.x, ball.y, obj.color, 10, 'spark', scene.visual.particleIntensity, 1.2);
               }
-              ball.x = obj.x;
-              ball.y = obj.y;
-              pushSound(state, 'ballMultiplication', 0.9, state.balls.length);
-            } else {
-              pushSound(state, 'levelCompletion', 0.8, 12);
             }
           }
         } else if (obj.type === 'shatter_block') {
@@ -783,20 +1247,11 @@ export function stepSimulation(
             if (obj.hp <= 0) {
               state.objects.splice(oi, 1);
               state.stats.score += 250;
-              state.stats.blocksRemaining = state.objects.filter(
-                (o) => o.type === 'shatter_block' && o.enabled !== false
-              ).length;
-              addShake(state, 9.5, scene.visual.screenShake);
+              state.stats.blocksRemaining = Math.max(0, state.stats.blocksRemaining - 1);
+              addShake(state, 9.0, scene.visual.screenShake);
               pushSound(state, 'ballDestruction', 0.95, oi);
-              spawnParticles(state, rng, obj.x, obj.y, obj.color, 20, 'shard', scene.visual.particleIntensity, 1.35);
+              spawnParticles(state, rng, obj.x, obj.y, obj.color, 18, 'shard', scene.visual.particleIntensity, 1.3);
               spawnParticles(state, rng, obj.x, obj.y, obj.color, 1, 'ring', scene.visual.particleIntensity);
-              if (state.stats.blocksRemaining === 0 && !state.stats.levelComplete) {
-                state.stats.levelComplete = true;
-                pushSound(state, 'levelCompletion', 1, 16);
-              }
-            } else {
-              addShake(state, 3.2, scene.visual.screenShake);
-              spawnParticles(state, rng, obj.x, obj.y, obj.color, 6, 'shard', scene.visual.particleIntensity, 0.8);
             }
           }
         } else if (obj.type === 'spike') {
@@ -804,7 +1259,7 @@ export function stepSimulation(
           if (hit) {
             pushSound(state, 'spikeCollision', 0.9, ball.id);
             addShake(state, 6.5, scene.visual.screenShake);
-            spawnParticles(state, rng, ball.x, ball.y, '#EF4444', 14, 'shard', scene.visual.particleIntensity, 1.2);
+            spawnParticles(state, rng, ball.x, ball.y, '#EF4444', 12, 'shard', scene.visual.particleIntensity, 1.2);
             if (state.balls.length > 1) {
               ball.alive = false;
               state.stats.totalDestroyed++;
@@ -830,15 +1285,7 @@ export function stepSimulation(
             state.stats.targetsHit++;
             pushSound(state, 'targetHit', 0.92, state.stats.targetsHit + 4);
             addShake(state, 5.5, scene.visual.screenShake);
-            spawnParticles(state, rng, obj.x, obj.y, obj.color, 14, 'spark', scene.visual.particleIntensity, 1.3);
-            spawnParticles(state, rng, obj.x, obj.y, obj.color, 1, 'ring', scene.visual.particleIntensity);
-            if (
-              state.stats.totalTargets > 0 &&
-              state.stats.targetsHit > 0 &&
-              state.stats.targetsHit % state.stats.totalTargets === 0
-            ) {
-              pushSound(state, 'levelCompletion', 1, 14);
-            }
+            spawnParticles(state, rng, obj.x, obj.y, obj.color, 12, 'spark', scene.visual.particleIntensity, 1.25);
           }
         } else if (obj.type === 'portal' && ball.portalCooldown <= 0 && obj.portalPairId) {
           const pr = obj.radius ?? 68;
@@ -847,20 +1294,19 @@ export function stepSimulation(
             const otherRole = obj.portalRole === 'a' ? 'b' : 'a';
             const dest = portalMap.get(`${obj.portalPairId}:${otherRole}`);
             if (dest) {
-              const spd = Math.hypot(ball.vx, ball.vy) * clamp(scene.physics.portalBoost, 0.7, 1.6);
+              const spdNow = Math.hypot(ball.vx, ball.vy) * clamp(scene.physics.portalBoost, 0.7, 1.6);
               const inAng = Math.atan2(ball.vy, ball.vx);
               const outAng = inAng + (dest.angle - obj.angle);
               spawnParticles(state, rng, ball.x, ball.y, obj.color, 12, 'spark', scene.visual.particleIntensity);
               ball.x = dest.x + Math.cos(outAng) * (dest.radius ?? 68) * 0.35;
               ball.y = dest.y + Math.sin(outAng) * (dest.radius ?? 68) * 0.35;
-              ball.vx = Math.cos(outAng) * Math.max(380, Math.min(maxSpeed, spd));
-              ball.vy = Math.sin(outAng) * Math.max(380, Math.min(maxSpeed, spd));
+              ball.vx = Math.cos(outAng) * Math.max(380, Math.min(maxSpeed, spdNow));
+              ball.vy = Math.sin(outAng) * Math.max(380, Math.min(maxSpeed, spdNow));
               ball.trail = [];
               ball.portalCooldown = 0.38;
               state.objectFlashes[obj.id] = 1;
               state.objectFlashes[dest.id] = 1;
               spawnParticles(state, rng, ball.x, ball.y, dest.color, 14, 'spark', scene.visual.particleIntensity);
-              spawnParticles(state, rng, ball.x, ball.y, dest.color, 1, 'ring', scene.visual.particleIntensity);
               pushSound(state, 'portalTeleportation', 0.88, 10);
             }
           }
@@ -912,40 +1358,43 @@ export function stepSimulation(
       }
     }
 
-    // Remove dead balls
     if (state.balls.some((b) => !b.alive)) {
       state.balls = state.balls.filter((b) => b.alive);
     }
 
-    // Ball-to-ball collisions
     resolveBallToBallCollisions(state, scene, rng);
   }
 
-  // Record trails & paint strokes once per frame
+  // Record smooth trails & Paint mode coverage once per frame
   const maxTrail = Math.max(0, Math.round(scene.visual.trailLength));
+  const paintRing = scene.mode === 'paint' ? state.objects.find((o) => o.type === 'ring' && !o.broken) : undefined;
   for (let i = 0; i < state.balls.length; i++) {
     const b = state.balls[i];
+    if (b.frozen) continue;
+    const prevPt = b.trail.length > 0 ? b.trail[b.trail.length - 1] : null;
     if (maxTrail > 0) {
-      b.trail.push({ x: b.x, y: b.y, r: b.radius });
+      b.trail.push({ x: b.x, y: b.y, r: b.radius, color: b.color });
       if (b.trail.length > maxTrail) {
         b.trail.splice(0, b.trail.length - maxTrail);
       }
     } else if (b.trail.length > 0) {
       b.trail = [];
     }
-    if (scene.mode === 'paint') {
-      if (state.paintMarks.length > 2600) state.paintMarks.shift();
+    if (scene.mode === 'paint' && paintRing) {
+      if (state.paintMarks.length > 3400) state.paintMarks.shift();
       state.paintMarks.push({
         x: b.x,
         y: b.y,
-        r: b.radius * 0.52,
+        prevX: prevPt ? prevPt.x : b.x,
+        prevY: prevPt ? prevPt.y : b.y,
+        r: b.radius * 0.92,
         color: b.color,
-        alpha: 0.34,
+        alpha: 0.92,
       });
+      markPaintCoverage(state, paintRing, b.x, b.y, b.radius * 0.92);
     }
   }
 
-  // Update particles
   for (let i = state.particles.length - 1; i >= 0; i--) {
     const p = state.particles[i];
     p.life += dt;
@@ -965,6 +1414,6 @@ export function stepSimulation(
     }
   }
 
-  state.stats.activeBalls = state.balls.length;
+  state.stats.activeBalls = state.balls.filter((b) => !b.frozen).length;
   state.rngState = rng.value;
 }

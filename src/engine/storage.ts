@@ -35,7 +35,7 @@ export function saveProjectToStorage(scene: ProjectScene): SavedProjectSummary[]
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
-    // Storage quota exceeded — ignore gracefully
+    // Storage quota exceeded, ignore gracefully
   }
   return next;
 }

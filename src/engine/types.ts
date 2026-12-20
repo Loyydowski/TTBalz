@@ -8,8 +8,8 @@ export type GameModeId =
   | 'grow'
   | 'shatter'
   | 'color'
-  | 'math'
-  | 'portal';
+  | 'portal'
+  | 'math';
 
 export type VisualStyleId = 'neon' | 'minimal' | 'glass' | 'retro' | 'sunset';
 
@@ -29,6 +29,23 @@ export type SceneObjectType =
 
 export type MathOperation = 'add' | 'sub' | 'mul' | 'div';
 
+export interface RingSegment {
+  id: string;
+  startAngle: number; // relative to ring rotation (radians)
+  endAngle: number;
+  color: string;
+  hp: number;
+  maxHp: number;
+  orderNumber?: number; // For Target mode (1, 2, 3...)
+  broken: boolean;
+  flash: number;
+  isPortal?: boolean;
+  portalPairId?: string;
+  portalRole?: 'a' | 'b';
+  usesLeft?: number;
+  maxUses?: number;
+}
+
 export interface SceneObject {
   id: string;
   type: SceneObjectType;
@@ -46,7 +63,10 @@ export interface SceneObject {
   gapAngle?: number; // radians opening size (0 = closed ring)
   gapCenter?: number; // radians center of opening
   thickness?: number;
-  // Portal specific
+  breakable?: boolean; // Breaks on escape (Classic / Multiply)
+  broken?: boolean;
+  segments?: RingSegment[]; // For Target, Shatter, Color Match, Portal walls
+  // Portal specific (standalone free-floating portal)
   portalPairId?: string;
   portalRole?: 'a' | 'b';
   // Math gate specific
@@ -62,7 +82,7 @@ export interface SceneObject {
   emitterCount?: number;
   emitterSpeed?: number;
   emitterSpread?: number;
-  // Dynamic runtime flags (stored in scene template as defaults)
+  // Dynamic runtime flags
   enabled?: boolean;
 }
 
@@ -81,9 +101,13 @@ export interface BallEntity {
   portalCooldown: number;
   gateCooldown: number;
   hitFlash: number;
-  trail: Array<{ x: number; y: number; r: number }>;
+  trail: Array<{ x: number; y: number; r: number; color: string }>;
   alive: boolean;
   value: number; // Used in Math mode
+  frozen?: boolean; // For Accumulation mode
+  timeLeft?: number; // For Accumulation mode countdown
+  maxTime?: number;
+  escapedRingIds?: string[]; // Track rings already escaped
 }
 
 export interface Particle {
@@ -104,9 +128,19 @@ export interface Particle {
 export interface PaintMark {
   x: number;
   y: number;
+  prevX?: number;
+  prevY?: number;
   r: number;
   color: string;
   alpha: number;
+}
+
+export interface BounceLine {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
 }
 
 export interface PhysicsConfig {
@@ -127,9 +161,10 @@ export interface PhysicsConfig {
   seed: number;
   // Mode-specific tweaks
   growRate: number; // px per bounce in Grow mode
-  multiplyFactor: number; // balls spawned per trigger in Multiply mode
+  multiplyFactor: number; // balls spawned per escape in Multiply mode
   maxBallRadius: number;
   portalBoost: number; // exit speed multiplier
+  freezeTimeSec: number; // time before ball freezes in Accumulation mode
   deterministic: boolean;
 }
 
@@ -144,7 +179,7 @@ export interface VisualConfig {
   borderWidth: number;
   glowIntensity: number; // 0..2
   motionBlur: number; // 0..0.85
-  trailLength: number; // 0..32
+  trailLength: number; // 0..48
   particleIntensity: number; // 0..2
   screenShake: number; // 0..2
   collisionFlash: number; // 0..1
@@ -208,12 +243,18 @@ export interface ProjectScene {
 
 export interface SimulationStats {
   activeBalls: number;
+  frozenBalls: number;
   totalSpawned: number;
   totalCollisions: number;
   totalDestroyed: number;
+  ringsBroken: number;
+  totalRings: number;
   targetsHit: number;
   totalTargets: number;
+  nextTargetOrder: number;
   blocksRemaining: number;
+  paintCoveragePct: number;
+  linesCount: number;
   comboCount: number;
   score: number;
   levelComplete: boolean;
@@ -227,8 +268,14 @@ export interface SimulationState {
   objects: SceneObject[];
   particles: Particle[];
   paintMarks: PaintMark[];
+  paintGrid: Uint8Array | null;
+  paintGridSize: number;
+  paintGridTotalCells: number;
+  paintGridFilledCells: number;
+  bounceLines: BounceLine[];
+  lastBouncePoint: { x: number; y: number } | null;
   soundEvents: SoundEvent[];
-  pendingEvents: SoundEvent[]; // Events from the most recent step
+  pendingEvents: SoundEvent[];
   nextBallId: number;
   spawnAccumulator: number;
   shakeAmount: number;

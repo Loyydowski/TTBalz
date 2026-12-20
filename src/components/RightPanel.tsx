@@ -29,6 +29,9 @@ interface RightPanelProps {
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
   onDeleteObject: (id: string) => void;
   onRandomizeSeed: () => void;
+  forcedTab?: 'physics' | 'visual' | 'audio' | 'object';
+  hideTabBar?: boolean;
+  embedded?: boolean;
 }
 
 export function RightPanel({
@@ -45,13 +48,17 @@ export function RightPanel({
   onUpdateObject,
   onDeleteObject,
   onRandomizeSeed,
+  forcedTab,
+  hideTabBar = false,
+  embedded = false,
 }: RightPanelProps) {
-  const [tab, setTab] = useState<'physics' | 'visual' | 'audio' | 'object'>('physics');
+  const [internalTab, setInternalTab] = useState<'physics' | 'visual' | 'audio' | 'object'>('physics');
+  const tab = forcedTab ?? internalTab;
 
   // Auto-switch to Object inspector when an object is selected on canvas
   useEffect(() => {
-    if (selectedObject) setTab('object');
-  }, [selectedObject?.id]);
+    if (selectedObject && !forcedTab) setInternalTab('object');
+  }, [selectedObject?.id, forcedTab]);
 
   const handleBgmChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -60,36 +67,44 @@ export function RightPanel({
   };
 
   return (
-    <aside className="w-full lg:w-[296px] shrink-0 bg-[#14171D] border-t lg:border-t-0 lg:border-l border-[#242A36] flex flex-col min-h-0">
+    <aside
+      className={
+        embedded
+          ? 'w-full flex-1 bg-[#14171D] flex flex-col min-h-0'
+          : 'w-[296px] shrink-0 bg-[#14171D] border-l border-[#242A36] flex flex-col min-h-0'
+      }
+    >
       {/* Tabs */}
-      <div className="p-2.5 border-b border-[#222732] shrink-0">
-        <div className="grid grid-cols-4 gap-0.5 p-0.5 bg-[#0D0F13] rounded-md" role="tablist" aria-label="Inspektor">
-          {(
-            [
-              ['physics', 'Fizyka'],
-              ['visual', 'Wygląd'],
-              ['audio', 'Audio'],
-              ['object', 'Obiekt'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => setTab(id)}
-              className={`py-1.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
-                tab === id ? 'bg-[#222732] text-white' : 'text-[#8C98AC] hover:text-[#D1D7E2]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+      {!hideTabBar && (
+        <div className="p-2.5 border-b border-[#222732] shrink-0">
+          <div className="grid grid-cols-4 gap-0.5 p-0.5 bg-[#0D0F13] rounded-md" role="tablist" aria-label="Inspektor">
+            {(
+              [
+                ['physics', 'Fizyka'],
+                ['visual', 'Wygląd'],
+                ['audio', 'Audio'],
+                ['object', 'Obiekt'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setInternalTab(id)}
+                className={`py-1.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                  tab === id ? 'bg-[#222732] text-white' : 'text-[#8C98AC] hover:text-[#D1D7E2]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto px-3.5 py-1">
+      <div className="flex-1 overflow-y-auto px-3.5 py-1 overscroll-contain">
         {tab === 'physics' && (
           <>
             <PanelSection
@@ -246,8 +261,22 @@ export function RightPanel({
               />
             </PanelSection>
 
-            {(scene.mode === 'grow' || scene.mode === 'multiply' || scene.mode === 'portal') && (
+            {(scene.mode === 'grow' ||
+              scene.mode === 'multiply' ||
+              scene.mode === 'portal' ||
+              scene.mode === 'accumulation') && (
               <PanelSection title="Ustawienia trybu">
+                {scene.mode === 'accumulation' && (
+                  <StudioSlider
+                    label="Czas do zamrożenia"
+                    value={scene.physics.freezeTimeSec}
+                    min={1}
+                    max={8}
+                    step={0.2}
+                    unit=" s"
+                    onChange={(v) => onUpdatePhysics({ freezeTimeSec: v })}
+                  />
+                )}
                 {scene.mode === 'grow' && (
                   <>
                     <StudioSlider

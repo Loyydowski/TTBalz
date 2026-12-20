@@ -63,13 +63,90 @@ test('grow mode increases ball radius after bounces', () => {
   assert.ok(sim.balls[0].radius > initialR, 'ball radius should grow after bouncing');
 });
 
-test('paint mode accumulates persistent paint marks', () => {
+test('paint mode accumulates persistent paint marks and live coverage percentage', () => {
   const scene = createProjectForMode('paint', 555);
   const sim = createInitialSimulation(scene);
-  for (let f = 0; f < 40; f++) {
+  for (let f = 0; f < 120; f++) {
     stepSimulation(sim, scene, 1 / 60);
   }
   assert.ok(sim.paintMarks.length > 0, 'paint marks should accumulate');
+  assert.ok(sim.stats.paintCoveragePct > 0, 'paint coverage percentage should increase');
+});
+
+test('classic mode initializes 5 breakable concentric rings', () => {
+  const scene = createProjectForMode('classic', 42079);
+  const sim = createInitialSimulation(scene);
+  const rings = sim.objects.filter((o) => o.type === 'ring' && o.breakable);
+  assert.equal(rings.length, 5);
+  assert.equal(sim.stats.totalRings, 5);
+});
+
+test('accumulation mode freezes ball into obstacle after freezeTimeSec and spawns next ball', () => {
+  const scene = createProjectForMode('accumulation', 111);
+  scene.physics.freezeTimeSec = 1.0;
+  const sim = createInitialSimulation(scene);
+  assert.equal(sim.balls.length, 1);
+  for (let f = 0; f < 75; f++) {
+    stepSimulation(sim, scene, 1 / 60);
+  }
+  assert.ok(sim.stats.frozenBalls >= 1, 'at least one ball should freeze');
+  assert.ok(sim.balls.length >= 2, 'next ball should spawn after freeze');
+});
+
+test('lines mode connects bounce points with geometric lines', () => {
+  const scene = createProjectForMode('lines', 222);
+  const sim = createInitialSimulation(scene);
+  for (let f = 0; f < 180; f++) {
+    stepSimulation(sim, scene, 1 / 60);
+  }
+  assert.ok(sim.bounceLines.length >= 1, 'bounce lines should be recorded');
+  assert.equal(sim.stats.linesCount, sim.bounceLines.length);
+});
+
+test('target mode creates ordered numbered ring segments', () => {
+  const scene = createProjectForMode('target', 333);
+  const sim = createInitialSimulation(scene);
+  const ring = sim.objects.find((o) => o.type === 'ring' && o.segments?.length);
+  assert.ok(ring && ring.segments && ring.segments.length >= 8, 'target ring should have ordered segments');
+  assert.equal(sim.stats.nextTargetOrder, 1);
+});
+
+test('shatter mode creates segmented rings with hit points', () => {
+  const scene = createProjectForMode('shatter', 444);
+  const sim = createInitialSimulation(scene);
+  const rings = sim.objects.filter((o) => o.type === 'ring' && o.segments?.length);
+  assert.ok(rings.length >= 2, 'shatter mode should have multiple segmented rings');
+  assert.ok(rings[0].segments!.every((seg) => seg.hp >= 1 && seg.maxHp >= 1));
+});
+
+test('color match mode is labeled Color Match and uses coloured ring segments', () => {
+  const modeDef = GAME_MODES.find((m) => m.id === 'color');
+  assert.equal(modeDef?.name, 'Color Match');
+  const scene = createProjectForMode('color', 666);
+  const sim = createInitialSimulation(scene);
+  const ring = sim.objects.find((o) => o.type === 'ring' && o.segments?.length);
+  assert.ok(ring && ring.segments && ring.segments.length >= 6);
+});
+
+test('portal mode places matched portal pairs with usesLeft on the wall', () => {
+  const scene = createProjectForMode('portal', 888);
+  const sim = createInitialSimulation(scene);
+  const ring = sim.objects.find((o) => o.type === 'ring' && o.segments?.some((s) => s.isPortal));
+  assert.ok(ring, 'portal mode should have a ring containing wall portal segments');
+  const portals = ring!.segments!.filter((s) => s.isPortal);
+  assert.ok(portals.length >= 2, 'portal wall should have at least one pair');
+  assert.ok(portals.every((p) => (p.usesLeft ?? 0) > 0 && p.portalPairId));
+});
+
+test('multiply mode uses concentric rings with gaps and spawns extra balls on escape', () => {
+  const scene = createProjectForMode('multiply', 999);
+  const sim = createInitialSimulation(scene);
+  const rings = sim.objects.filter((o) => o.type === 'ring' && (o.gapAngle ?? 0) > 0);
+  assert.ok(rings.length >= 4, 'multiply mode should have concentric rings with gaps');
+  for (let f = 0; f < 420; f++) {
+    stepSimulation(sim, scene, 1 / 60);
+  }
+  assert.ok(sim.stats.totalSpawned >= 2, 'escaping a ring gap should multiply balls');
 });
 
 test('undo/redo history manager works cleanly', () => {
