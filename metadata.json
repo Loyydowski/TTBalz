@@ -1,0 +1,6 @@
+{
+  "name": "ViralBalls Studio",
+  "description": "Przeglądarkowy generator viralowych animacji fizycznych 9:16 z 11 trybami gry, deterministycznym silnikiem fizyki, syntezą audio i eksportem MP4 1080x1920 60 FPS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
