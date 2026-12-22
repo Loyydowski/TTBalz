@@ -15,6 +15,7 @@ import {
   Waypoints,
 } from 'lucide-react';
 import { useState } from 'react';
+import { getLook } from '../engine/looks';
 import { GAME_MODES } from '../engine/presets';
 import { GameModeId, SceneObject, SceneObjectType } from '../engine/types';
 
@@ -129,7 +130,7 @@ export function LeftPanel({
                     <span className="text-[13px] font-semibold tracking-tight">{mode.name}</span>
                     <span
                       className="w-2.5 h-2.5 rounded-sm shrink-0"
-                      style={{ backgroundColor: mode.accent }}
+                      style={{ backgroundColor: getLook(mode.look).visual.ballColor }}
                       aria-hidden="true"
                     />
                   </div>

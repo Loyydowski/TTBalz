@@ -1,189 +1,116 @@
+import { getLook, lookVisual } from './looks';
 import {
+  ARENA_X,
+  ARENA_Y,
+  ArenaConfig,
+  AudioCategory,
   AudioConfig,
+  AUTO_COLOR,
   ExportConfig,
   GameModeDefinition,
   GameModeId,
+  LookId,
   PhysicsConfig,
   ProjectScene,
   RingSegment,
   SceneObject,
   VisualConfig,
-  VisualStyleId,
 } from './types';
 
-export const VISUAL_PRESETS: Record<
-  VisualStyleId,
-  { name: string; desc: string; visual: Partial<VisualConfig> }
-> = {
-  neon: {
-    name: 'Neon Studio',
-    desc: 'Głęboka czerń z intensywnym blaskiem i smugami',
-    visual: {
-      style: 'neon',
-      backgroundStyle: 'radial',
-      backgroundColor: '#07090F',
-      backgroundColor2: '#131829',
-      ballPalette: ['#38BDF8', '#F472B6', '#FBBF24', '#34D399', '#A78BFA', '#FB923C'],
-      obstacleColor: '#E2E8F0',
-      accentColor: '#38BDF8',
-      borderWidth: 5,
-      glowIntensity: 1.25,
-      motionBlur: 0.22,
-      trailLength: 18,
-      particleIntensity: 1.2,
-      screenShake: 0.7,
-      collisionFlash: 0.85,
-    },
-  },
-  minimal: {
-    name: 'Minimal Crisp',
-    desc: 'Czysta geometria, ostre krawędzie i kontrast',
-    visual: {
-      style: 'minimal',
-      backgroundStyle: 'solid',
-      backgroundColor: '#0F1115',
-      backgroundColor2: '#161920',
-      ballPalette: ['#FFFFFF', '#F97316', '#38BDF8', '#FACC15'],
-      obstacleColor: '#F1F5F9',
-      accentColor: '#F97316',
-      borderWidth: 4,
-      glowIntensity: 0.2,
-      motionBlur: 0.04,
-      trailLength: 10,
-      particleIntensity: 0.75,
-      screenShake: 0.35,
-      collisionFlash: 0.6,
-    },
-  },
-  glass: {
-    name: 'Frosted Glass',
-    desc: 'Miękkie gradienty i półprzezroczyste warstwy',
-    visual: {
-      style: 'glass',
-      backgroundStyle: 'gradient',
-      backgroundColor: '#0D1321',
-      backgroundColor2: '#1D2D44',
-      ballPalette: ['#7DD3FC', '#C4B5FD', '#F9A8D4', '#6EE7B7', '#FDE68A'],
-      obstacleColor: '#CBD5E1',
-      accentColor: '#7DD3FC',
-      borderWidth: 6,
-      glowIntensity: 0.9,
-      motionBlur: 0.28,
-      trailLength: 20,
-      particleIntensity: 1.0,
-      screenShake: 0.5,
-      collisionFlash: 0.75,
-    },
-  },
-  retro: {
-    name: 'Arcade Synth',
-    desc: 'Siatka geometryczna i mocne kolory retro',
-    visual: {
-      style: 'retro',
-      backgroundStyle: 'grid',
-      backgroundColor: '#110C1D',
-      backgroundColor2: '#231538',
-      ballPalette: ['#FF5E7E', '#FFD166', '#06D6A0', '#4CC9F0', '#F72585'],
-      obstacleColor: '#FFD166',
-      accentColor: '#06D6A0',
-      borderWidth: 5,
-      glowIntensity: 1.35,
-      motionBlur: 0.24,
-      trailLength: 18,
-      particleIntensity: 1.3,
-      screenShake: 0.8,
-      collisionFlash: 0.9,
-    },
-  },
-  sunset: {
-    name: 'Solar Pulse',
-    desc: 'Ciepłe bursztynowo-koralowe tony z pulsem tła',
-    visual: {
-      style: 'sunset',
-      backgroundStyle: 'pulse',
-      backgroundColor: '#160D0B',
-      backgroundColor2: '#2E1612',
-      ballPalette: ['#FB923C', '#F43F5E', '#FACC15', '#FB7185', '#FDE047'],
-      obstacleColor: '#FED7AA',
-      accentColor: '#F97316',
-      borderWidth: 5,
-      glowIntensity: 1.15,
-      motionBlur: 0.18,
-      trailLength: 16,
-      particleIntensity: 1.15,
-      screenShake: 0.7,
-      collisionFlash: 0.85,
-    },
-  },
-};
+const TAU = Math.PI * 2;
+const RAD = Math.PI / 180;
 
 export function createDefaultPhysics(overrides?: Partial<PhysicsConfig>): PhysicsConfig {
   return {
-    ballSize: 22,
-    ballSpeed: 640,
-    ballAcceleration: 0.015,
-    gravity: 660,
-    bounceForce: 1.0,
-    friction: 0.004,
-    elasticity: 0.99,
+    ballSize: 18,
+    ballSpeed: 860,
+    ballAcceleration: 0,
+    gravity: 1100,
+    friction: 0,
+    elasticity: 1,
     numberOfBalls: 1,
-    ballMass: 1.0,
-    collisionSensitivity: 1.0,
     spawnRate: 0,
-    objectDensity: 1.0,
-    simulationSpeed: 1.0,
-    maxBalls: 260,
+    simulationSpeed: 1,
+    maxBalls: 200,
     seed: 42079,
-    growRate: 3.4,
-    multiplyFactor: 2,
-    maxBallRadius: 360,
-    portalBoost: 1.08,
-    freezeTimeSec: 3.2,
-    deterministic: true,
+    growRate: 6,
+    multiplyFactor: 3,
+    maxBallRadius: 420,
+    portalBoost: 1.15,
+    freezeTimeSec: 2,
+    directed: true,
+    rounds: 0,
+    frameWalls: false,
+    ballCollisions: true,
     ...overrides,
   };
 }
 
-export function createDefaultVisual(overrides?: Partial<VisualConfig>): VisualConfig {
+export function createDefaultArena(overrides?: Partial<ArenaConfig>): ArenaConfig {
   return {
-    style: 'neon',
-    backgroundStyle: 'radial',
-    backgroundColor: '#07090F',
-    backgroundColor2: '#131829',
-    ballPalette: ['#38BDF8', '#F472B6', '#FBBF24', '#34D399', '#A78BFA', '#FB923C'],
-    obstacleColor: '#E2E8F0',
-    accentColor: '#38BDF8',
-    borderWidth: 5,
-    glowIntensity: 1.2,
-    motionBlur: 0.16,
-    trailLength: 18,
-    particleIntensity: 1.2,
-    screenShake: 0.65,
-    collisionFlash: 0.85,
-    colorTransitionSpeed: 0.35,
-    showHookText: false,
-    hookText: 'Czy kulka ucieknie?',
+    ringCount: 1,
+    innerRadius: 150,
+    outerRadius: 430,
+    gapDeg: 0,
+    spinDeg: 0,
+    alternate: true,
+    collapse: false,
+    segments: 12,
+    brickHp: 1,
+    portalPairs: 3,
+    portalUses: 2,
+    ...overrides,
+  };
+}
+
+export function createDefaultVisual(look: LookId = 'ember', overrides?: Partial<VisualConfig>): VisualConfig {
+  return {
+    ...lookVisual(look),
+    lineWidth: 1,
+    motionBlur: 0.35,
+    trailLength: 26,
+    particleIntensity: 1,
+    screenShake: 0.8,
+    collisionFlash: 0.8,
+    colorTransitionSpeed: 0.3,
+    breakEffect: 'shards',
+    showHookText: true,
+    hookText: '',
     showCounterHud: true,
     showGrid: false,
     ...overrides,
   };
 }
 
+const AUDIO_CATEGORIES: AudioCategory[] = [
+  'ballCollision',
+  'wallBounce',
+  'spikeCollision',
+  'ballDestruction',
+  'ballMultiplication',
+  'portalTeleportation',
+  'targetHit',
+  'levelCompletion',
+  'combo',
+];
+
 export function createDefaultAudio(overrides?: Partial<AudioConfig>): AudioConfig {
   return {
     enabled: true,
-    masterVolume: 0.72,
+    masterVolume: 0.8,
     scale: 'pentatonic',
+    instrument: 'marimba',
+    reverb: 0.3,
     categories: {
-      ballCollision: { enabled: true, volume: 0.45 },
-      wallBounce: { enabled: true, volume: 0.82 },
-      spikeCollision: { enabled: true, volume: 0.75 },
+      ballCollision: { enabled: true, volume: 0.4 },
+      wallBounce: { enabled: true, volume: 0.85 },
+      spikeCollision: { enabled: true, volume: 0.7 },
       ballDestruction: { enabled: true, volume: 0.85 },
-      ballMultiplication: { enabled: true, volume: 0.75 },
-      portalTeleportation: { enabled: true, volume: 0.82 },
+      ballMultiplication: { enabled: true, volume: 0.7 },
+      portalTeleportation: { enabled: true, volume: 0.8 },
       targetHit: { enabled: true, volume: 0.9 },
       levelCompletion: { enabled: true, volume: 0.95 },
-      combo: { enabled: true, volume: 0.65 },
+      combo: { enabled: true, volume: 0.6 },
     },
     bgmName: null,
     bgmVolume: 0.35,
@@ -205,883 +132,397 @@ export function createDefaultExportConfig(overrides?: Partial<ExportConfig>): Ex
   };
 }
 
-function makeObj(partial: Partial<SceneObject> & Pick<SceneObject, 'id' | 'type' | 'label' | 'x' | 'y'>): SceneObject {
+function makeObj(
+  partial: Partial<SceneObject> & Pick<SceneObject, 'id' | 'type' | 'label' | 'x' | 'y'>
+): SceneObject {
   return {
     width: 180,
     height: 22,
     angle: 0,
-    color: '#E2E8F0',
-    elasticity: 1.0,
+    color: AUTO_COLOR,
+    elasticity: 1,
     enabled: true,
     ...partial,
   };
 }
 
-function buildTargetSegments(count: number, colors: string[]): RingSegment[] {
-  const segs: RingSegment[] = [];
-  const step = (Math.PI * 2) / count;
-  const pad = 0.035;
-  for (let i = 0; i < count; i++) {
-    segs.push({
-      id: `tgt-seg-${i + 1}`,
-      startAngle: i * step + pad,
-      endAngle: (i + 1) * step - pad,
-      color: colors[i % colors.length],
-      hp: 1,
-      maxHp: 1,
-      orderNumber: i + 1,
-      broken: false,
-      flash: 0,
-    });
-  }
-  return segs;
+function arenaRing(partial: Partial<SceneObject> & { id: string; label: string }): SceneObject {
+  return makeObj({
+    type: 'ring',
+    role: 'arena',
+    x: ARENA_X,
+    y: ARENA_Y,
+    thickness: 12,
+    gapAngle: 0,
+    gapCenter: 0,
+    rotationSpeed: 0,
+    ...partial,
+  });
 }
 
-function buildShatterSegments(ringId: string, count: number, hp: number, color: string): RingSegment[] {
-  const segs: RingSegment[] = [];
-  const step = (Math.PI * 2) / count;
-  const pad = 0.04;
-  for (let i = 0; i < count; i++) {
-    segs.push({
-      id: `${ringId}-seg-${i + 1}`,
-      startAngle: i * step + pad,
-      endAngle: (i + 1) * step - pad,
-      color,
-      hp,
-      maxHp: hp,
-      broken: false,
-      flash: 0,
-    });
-  }
-  return segs;
+function arenaEmitter(partial: Partial<SceneObject> = {}): SceneObject {
+  return makeObj({
+    id: 'emitter',
+    type: 'ball_emitter',
+    role: 'arena',
+    label: 'Start kulki',
+    x: ARENA_X,
+    y: ARENA_Y,
+    emitterCount: 1,
+    emitterSpread: TAU,
+    ...partial,
+  });
 }
 
-function buildColorMatchSegments(colors: string[]): RingSegment[] {
-  const segs: RingSegment[] = [];
-  const step = (Math.PI * 2) / colors.length;
-  const pad = 0.028;
-  for (let i = 0; i < colors.length; i++) {
-    segs.push({
-      id: `clr-seg-${i + 1}`,
-      startAngle: i * step + pad,
-      endAngle: (i + 1) * step - pad,
-      color: colors[i],
-      hp: 1,
-      maxHp: 1,
-      broken: false,
-      flash: 0,
-    });
-  }
-  return segs;
+function evenSegments(
+  ringId: string,
+  count: number,
+  pad: number,
+  extra: (index: number) => Partial<RingSegment>
+): RingSegment[] {
+  const step = TAU / count;
+  return Array.from({ length: count }, (_, i) => ({
+    id: `${ringId}-${i + 1}`,
+    startAngle: i * step + pad,
+    endAngle: (i + 1) * step - pad,
+    color: AUTO_COLOR,
+    hp: 1,
+    maxHp: 1,
+    broken: false,
+    flash: 0,
+    ...extra(i),
+  }));
 }
 
-function buildPortalWallSegments(): RingSegment[] {
-  // 8 slots around the circle: 4 solid wall arcs alternating with 2 colour-matched portal pairs (4 portal arcs)
-  const segs: RingSegment[] = [];
-  const total = 8;
-  const step = (Math.PI * 2) / total;
-  const pad = 0.03;
+const clampInt = (v: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(v)));
 
-  const slots: Array<{
-    isPortal?: boolean;
-    pairId?: string;
-    role?: 'a' | 'b';
-    color: string;
-    maxUses?: number;
-  }> = [
-    { isPortal: true, pairId: 'p1', role: 'a', color: '#38BDF8', maxUses: 3 },
-    { color: '#64748B' },
-    { isPortal: true, pairId: 'p2', role: 'a', color: '#F472B6', maxUses: 3 },
-    { color: '#64748B' },
-    { isPortal: true, pairId: 'p1', role: 'b', color: '#38BDF8', maxUses: 3 },
-    { color: '#64748B' },
-    { isPortal: true, pairId: 'p2', role: 'b', color: '#F472B6', maxUses: 3 },
-    { color: '#64748B' },
-  ];
-
-  slots.forEach((slot, i) => {
-    segs.push({
-      id: `portal-seg-${i + 1}`,
-      startAngle: i * step + pad,
-      endAngle: (i + 1) * step - pad,
-      color: slot.color,
-      hp: slot.isPortal ? slot.maxUses ?? 3 : 999,
-      maxHp: slot.isPortal ? slot.maxUses ?? 3 : 999,
-      broken: false,
-      flash: 0,
-      isPortal: slot.isPortal,
-      portalPairId: slot.pairId,
-      portalRole: slot.role,
-      usesLeft: slot.maxUses,
-      maxUses: slot.maxUses,
+function gapRings(arena: ArenaConfig, breakable: boolean): SceneObject[] {
+  const count = clampInt(arena.ringCount, 1, 24);
+  const inner = count === 1 ? arena.outerRadius : arena.innerRadius;
+  const step = count === 1 ? 0 : (arena.outerRadius - arena.innerRadius) / (count - 1);
+  const pace = [1, 0.84, 1.12, 0.92];
+  return Array.from({ length: count }, (_, i) => {
+    const direction = arena.alternate && i % 2 === 1 ? -1 : 1;
+    return arenaRing({
+      id: `ring-${i + 1}`,
+      label: count === 1 ? 'Krąg' : `Krąg ${i + 1}`,
+      radius: inner + step * i,
+      gapAngle: arena.gapDeg * RAD,
+      gapCenter: -Math.PI / 2 + i * 0.42,
+      rotationSpeed: direction * arena.spinDeg * RAD * pace[i % pace.length],
+      breakable,
     });
   });
+}
 
-  return segs;
+function brickRings(arena: ArenaConfig): SceneObject[] {
+  const count = clampInt(arena.ringCount, 1, 12);
+  const step = count === 1 ? 0 : (arena.outerRadius - arena.innerRadius) / (count - 1);
+  const thickness = Math.max(10, Math.min(24, count === 1 ? 24 : step * 0.44));
+  return Array.from({ length: count }, (_, i) => {
+    const radius = count === 1 ? arena.outerRadius : arena.innerRadius + step * i;
+    // Same brick length everywhere, so the wall reads as masonry.
+    const bricks = Math.max(6, Math.round((arena.segments * radius) / arena.outerRadius));
+    const id = `ring-${i + 1}`;
+    return arenaRing({
+      id,
+      label: `Mur ${i + 1}`,
+      radius,
+      thickness,
+      rotationSpeed: (arena.alternate && i % 2 === 1 ? -1 : 1) * arena.spinDeg * RAD,
+      segments: evenSegments(id, bricks, 3.5 / radius, () => ({ hp: arena.brickHp, maxHp: arena.brickHp })),
+    });
+  });
+}
+
+function portalRing(arena: ArenaConfig): SceneObject[] {
+  const pairs = clampInt(arena.portalPairs, 1, 5);
+  const colors = [5, 2, 7, 3, 6]; // far apart in every palette
+  const slots = pairs * 4;
+  const uses = clampInt(arena.portalUses, 1, 9);
+  return [
+    arenaRing({
+      id: 'ring-1',
+      label: 'Krąg z portalami',
+      radius: arena.outerRadius,
+      thickness: 18,
+      rotationSpeed: arena.spinDeg * RAD,
+      segments: evenSegments('ring-1', slots, 0.02, (i) => {
+        if (i % 2 === 1) return { hp: 999, maxHp: 999 };
+        const portal = i / 2;
+        const pair = portal % pairs;
+        return {
+          isPortal: true,
+          portalPairId: `p${pair + 1}`,
+          portalRole: portal < pairs ? 'a' : 'b',
+          colorIndex: colors[pair],
+          usesLeft: uses,
+          maxUses: uses,
+        };
+      }),
+    }),
+  ];
+}
+
+function mathTrack(): SceneObject[] {
+  const gate = (
+    id: string,
+    label: string,
+    x: number,
+    y: number,
+    mathOp: SceneObject['mathOp'],
+    mathValue: number
+  ) =>
+    makeObj({ id, type: 'math_gate', role: 'arena', label, x, y, width: 330, height: 84, mathOp, mathValue });
+  const pegs: SceneObject[] = [];
+  const rows: Array<[number, number, number]> = [
+    [760, 6, 0],
+    [840, 5, 1],
+    [1080, 6, 0],
+    [1160, 5, 1],
+    [1400, 6, 0],
+    [1480, 5, 1],
+  ];
+  rows.forEach(([y, count, shift], row) => {
+    for (let i = 0; i < count; i++) {
+      pegs.push(
+        makeObj({
+          id: `peg-${row + 1}-${i + 1}`,
+          type: 'target',
+          role: 'arena',
+          label: `Kołek ${row + 1}.${i + 1}`,
+          x: 190 + (i + shift * 0.5) * 140,
+          y,
+          radius: 13,
+          points: 0,
+        })
+      );
+    }
+  });
+  const rail = (id: string, label: string, x: number) =>
+    makeObj({ id, type: 'wall', role: 'arena', label, x, y: 1080, width: 10, height: 1060, elasticity: 0.8 });
+  return [
+    arenaEmitter({ id: 'emitter', label: 'Wlot', y: 560, emitterSpread: 1.5, emitterSpeed: 260 }),
+    rail('rail-left', 'Ściana lewa', 105),
+    rail('rail-right', 'Ściana prawa', 975),
+    gate('gate-1', 'Bramka ×2', 330, 660, 'mul', 2),
+    gate('gate-2', 'Bramka +3', 750, 660, 'add', 3),
+    gate('gate-3', 'Bramka ÷2', 330, 980, 'div', 2),
+    gate('gate-4', 'Bramka ×3', 750, 980, 'mul', 3),
+    gate('gate-5', 'Bramka +4', 330, 1300, 'add', 4),
+    gate('gate-6', 'Bramka ÷2', 750, 1300, 'div', 2),
+    ...pegs,
+    makeObj({
+      id: 'finish',
+      type: 'wall',
+      role: 'arena',
+      label: 'Meta',
+      x: ARENA_X,
+      y: 1610,
+      width: 880,
+      height: 12,
+      collects: true,
+    }),
+  ];
+}
+
+/** Builds the objects that belong to the mode from its rules. */
+export function buildArena(mode: GameModeId, arena: ArenaConfig): SceneObject[] {
+  switch (mode) {
+    case 'classic':
+      return [...gapRings(arena, true), arenaEmitter()];
+    case 'accumulation':
+    case 'multiply':
+      return [...gapRings(arena, false), arenaEmitter({ y: ARENA_Y - 60 })];
+    case 'lines':
+    case 'paint':
+    case 'grow':
+      return [
+        arenaRing({
+          id: 'ring-1',
+          label: 'Krąg',
+          radius: arena.outerRadius,
+          thickness: 10,
+          rotationSpeed: arena.spinDeg * RAD,
+        }),
+        arenaEmitter({ x: ARENA_X - 90, y: ARENA_Y - 120 }),
+      ];
+    case 'target':
+      return [
+        arenaRing({
+          id: 'ring-1',
+          label: 'Krąg z celami',
+          radius: arena.outerRadius,
+          thickness: 58,
+          rail: true,
+          rotationSpeed: arena.spinDeg * RAD,
+          segments: evenSegments('ring-1', clampInt(arena.segments, 3, 24), 0.016, (i) => ({ orderNumber: i + 1 })),
+        }),
+        arenaEmitter(),
+      ];
+    case 'shatter':
+      return [...brickRings(arena), arenaEmitter()];
+    case 'color':
+      return [
+        arenaRing({
+          id: 'ring-1',
+          label: 'Krąg kolorów',
+          radius: arena.outerRadius,
+          thickness: 26,
+          rail: true,
+          rotationSpeed: arena.spinDeg * RAD,
+          segments: evenSegments('ring-1', clampInt(arena.segments, 2, 10), 0.016, (i) => ({ colorIndex: i })),
+        }),
+        arenaEmitter(),
+      ];
+    case 'portal':
+      return [...portalRing(arena), arenaEmitter()];
+    case 'math':
+      return mathTrack();
+  }
 }
 
 export const GAME_MODES: GameModeDefinition[] = [
   {
     id: 'classic',
     name: 'Classic',
-    shortDesc: 'Koncentryczne kręgi z przerwami, pękają przy ucieczce',
-    accent: '#38BDF8',
+    shortDesc: 'Kulka ucieka przez przerwy w obracających się kręgach. Każdy przebity krąg pęka.',
+    look: 'ember',
+    hookText: 'Czy przebije wszystkie kręgi?',
     defaultDuration: 15,
-    createScene: () => {
-      const ringColors = ['#38BDF8', '#A78BFA', '#F472B6', '#FB923C', '#FACC15'];
-      const rings: SceneObject[] = ringColors.map((color, idx) =>
-        makeObj({
-          id: `classic-ring-${idx + 1}`,
-          type: 'ring',
-          label: `Krąg ${idx + 1}`,
-          x: 540,
-          y: 960,
-          radius: 170 + idx * 72,
-          thickness: 14,
-          gapAngle: 0.68 - idx * 0.04,
-          gapCenter: idx * 1.18,
-          rotationSpeed: (idx % 2 === 0 ? 1 : -1) * (0.95 + idx * 0.14),
-          color,
-          elasticity: 1.03,
-          breakable: true,
-        })
-      );
-      return {
-        physics: {
-          ballSize: 20,
-          ballSpeed: 640,
-          gravity: 700,
-          bounceForce: 1.02,
-          elasticity: 1.0,
-          numberOfBalls: 1,
-          spawnRate: 0,
-          ballAcceleration: 0.015,
-        },
-        visual: {
-          ...VISUAL_PRESETS.neon.visual,
-          ballPalette: ['#FFFFFF', '#38BDF8'],
-          accentColor: '#38BDF8',
-          trailLength: 20,
-          hookText: 'Czy kulka przebije wszystkie kręgi?',
-          showCounterHud: true,
-        },
-        objects: [
-          ...rings,
-          makeObj({
-            id: 'emitter-classic',
-            type: 'ball_emitter',
-            label: 'Start kulki',
-            x: 540,
-            y: 920,
-            emitterCount: 1,
-            emitterSpeed: 640,
-            emitterSpread: Math.PI * 2,
-            color: '#FFFFFF',
-          }),
-        ],
-      };
-    },
+    roundSec: 16,
+    arena: { ringCount: 10, innerRadius: 150, outerRadius: 420, gapDeg: 54, spinDeg: 62, collapse: true },
+    physics: { ballSize: 17, ballSpeed: 980, gravity: 1200 },
   },
   {
     id: 'accumulation',
     name: 'Accumulation',
-    shortDesc: 'Czas na ucieczkę zanim kulka zamarznie jako przeszkoda',
-    accent: '#34D399',
+    shortDesc: 'Kulka ma chwilę na ucieczkę. Jeśli nie zdąży, zastyga i zostaje przeszkodą.',
+    look: 'ice',
+    hookText: 'Która kulka ucieknie?',
     defaultDuration: 20,
-    createScene: () => ({
-      physics: {
-        ballSize: 24,
-        ballSpeed: 640,
-        gravity: 720,
-        bounceForce: 1.01,
-        elasticity: 0.96,
-        friction: 0.006,
-        numberOfBalls: 1,
-        spawnRate: 0,
-        maxBalls: 40,
-        freezeTimeSec: 3.2,
-      },
-      visual: {
-        ...VISUAL_PRESETS.glass.visual,
-        backgroundColor: '#071217',
-        backgroundColor2: '#0F252F',
-        ballPalette: ['#34D399', '#38BDF8', '#FBBF24', '#F472B6', '#A78BFA'],
-        accentColor: '#34D399',
-        trailLength: 16,
-        motionBlur: 0.14,
-        hookText: 'Czy ostatnia kulka ucieknie?',
-        showCounterHud: true,
-      },
-      objects: [
-        makeObj({
-          id: 'acc-ring-1',
-          type: 'ring',
-          label: 'Krąg wewnętrzny',
-          x: 540,
-          y: 960,
-          radius: 260,
-          thickness: 14,
-          gapAngle: 0.62,
-          gapCenter: 0.2,
-          rotationSpeed: 0.85,
-          color: '#34D399',
-          elasticity: 1.02,
-          breakable: false,
-        }),
-        makeObj({
-          id: 'acc-ring-2',
-          type: 'ring',
-          label: 'Krąg główny',
-          x: 540,
-          y: 960,
-          radius: 420,
-          thickness: 16,
-          gapAngle: 0.56,
-          gapCenter: Math.PI,
-          rotationSpeed: -0.65,
-          color: '#38BDF8',
-          elasticity: 1.02,
-          breakable: false,
-        }),
-        makeObj({
-          id: 'emitter-acc',
-          type: 'ball_emitter',
-          label: 'Emiter kulek',
-          x: 540,
-          y: 900,
-          emitterCount: 1,
-          emitterSpeed: 640,
-          emitterSpread: Math.PI * 2,
-          color: '#34D399',
-        }),
-      ],
-    }),
+    roundSec: 20,
+    arena: { gapDeg: 32, spinDeg: 44 },
+    physics: { ballSize: 35, ballSpeed: 1450, gravity: 1100, maxBalls: 40, freezeTimeSec: 1.8 },
   },
   {
     id: 'multiply',
     name: 'Multiply',
-    shortDesc: 'Ucieczka przez lukę mnoży kolejne kulki w chaosie',
-    accent: '#F472B6',
+    shortDesc: 'Za każdą kulkę, która ucieknie, w środku pojawiają się następne.',
+    look: 'lagoon',
+    hookText: 'Jedna ucieka, trzy wracają',
     defaultDuration: 15,
-    createScene: () => {
-      const colors = ['#F472B6', '#C084FC', '#38BDF8', '#FACC15'];
-      const rings = colors.map((color, idx) =>
-        makeObj({
-          id: `mul-ring-${idx + 1}`,
-          type: 'ring',
-          label: `Krąg mnożenia ${idx + 1}`,
-          x: 540,
-          y: 960,
-          radius: 185 + idx * 82,
-          thickness: 13,
-          gapAngle: 0.68,
-          gapCenter: idx * 1.45,
-          rotationSpeed: (idx % 2 === 0 ? 1 : -1) * (1.05 + idx * 0.16),
-          color,
-          elasticity: 1.02,
-          breakable: false,
-        })
-      );
-      return {
-        physics: {
-          ballSize: 17,
-          ballSpeed: 680,
-          gravity: 720,
-          bounceForce: 1.03,
-          elasticity: 0.99,
-          numberOfBalls: 1,
-          multiplyFactor: 3,
-          maxBalls: 220,
-          spawnRate: 0,
-        },
-        visual: {
-          ...VISUAL_PRESETS.neon.visual,
-          ballPalette: ['#F472B6', '#FB7185', '#C084FC', '#38BDF8', '#FACC15'],
-          accentColor: '#F472B6',
-          trailLength: 14,
-          glowIntensity: 1.35,
-          hookText: 'Ucieczka = więcej kulek',
-        },
-        objects: [
-          ...rings,
-          makeObj({
-            id: 'emitter-mul',
-            type: 'ball_emitter',
-            label: 'Startowa kulka',
-            x: 540,
-            y: 920,
-            emitterCount: 1,
-            emitterSpeed: 680,
-            emitterSpread: Math.PI * 2,
-            color: '#F472B6',
-          }),
-        ],
-      };
+    roundSec: 15,
+    arena: { gapDeg: 38, spinDeg: 52 },
+    physics: {
+      ballSize: 14,
+      ballSpeed: 1250,
+      gravity: 1000,
+      multiplyFactor: 3,
+      maxBalls: 160,
+      ballCollisions: false,
     },
+    visual: { trailLength: 14 },
   },
   {
     id: 'lines',
     name: 'Lines',
-    shortDesc: 'Każdy punkt odbicia łączy się linią w geometryczną sieć',
-    accent: '#FBBF24',
+    shortDesc: 'Każde odbicie przywiązuje do kulki nową strunę.',
+    look: 'court',
+    hookText: 'Każde odbicie to nowa struna',
     defaultDuration: 15,
-    createScene: () => ({
-      physics: {
-        ballSize: 22,
-        ballSpeed: 880,
-        gravity: 360,
-        bounceForce: 1.01,
-        elasticity: 1.01,
-        numberOfBalls: 1,
-        spawnRate: 0,
-        ballAcceleration: 0.01,
-      },
-      visual: {
-        ...VISUAL_PRESETS.neon.visual,
-        backgroundStyle: 'solid',
-        backgroundColor: '#07090F',
-        backgroundColor2: '#0E121C',
-        ballPalette: ['#FBBF24', '#38BDF8', '#F472B6', '#34D399'],
-        accentColor: '#FBBF24',
-        trailLength: 22,
-        motionBlur: 0.04,
-        glowIntensity: 1.15,
-        hookText: 'Geometria rysowana odbiciami',
-      },
-      objects: [
-        makeObj({
-          id: 'ring-lines',
-          type: 'ring',
-          label: 'Okrąg geometryczny',
-          x: 540,
-          y: 960,
-          radius: 440,
-          thickness: 12,
-          gapAngle: 0,
-          rotationSpeed: 0,
-          color: '#E2E8F0',
-          elasticity: 1.01,
-        }),
-        makeObj({
-          id: 'emitter-lines',
-          type: 'ball_emitter',
-          label: 'Start kulki',
-          x: 410,
-          y: 780,
-          emitterCount: 1,
-          emitterSpeed: 880,
-          emitterSpread: Math.PI * 2,
-          color: '#FBBF24',
-        }),
-      ],
-    }),
+    roundSec: 18,
+    arena: { spinDeg: 9 },
+    physics: { ballSize: 26, ballSpeed: 1850, gravity: 1000 },
+    visual: { trailLength: 0 },
   },
   {
     id: 'paint',
     name: 'Paint',
-    shortDesc: 'Tęczowy ślad maluje koło z licznikiem pokrycia w %',
-    accent: '#A78BFA',
+    shortDesc: 'Kulka maluje koło pasami, aż nie zostanie puste miejsce.',
+    look: 'rainbow',
+    hookText: 'Czy zamaluje całe koło?',
     defaultDuration: 20,
-    createScene: () => ({
-      physics: {
-        ballSize: 42,
-        ballSpeed: 940,
-        gravity: 340,
-        bounceForce: 1.01,
-        elasticity: 1.01,
-        numberOfBalls: 1,
-        spawnRate: 0,
-        ballAcceleration: 0.01,
-      },
-      visual: {
-        ...VISUAL_PRESETS.neon.visual,
-        backgroundStyle: 'solid',
-        backgroundColor: '#0A0B10',
-        ballPalette: ['#FF4D6D', '#FFBE0B', '#06D6A0', '#38BDF8', '#A78BFA', '#FB923C'],
-        accentColor: '#A78BFA',
-        trailLength: 26,
-        motionBlur: 0,
-        glowIntensity: 0.9,
-        hookText: 'Czy zamaluje 100% koła?',
-        showCounterHud: true,
-      },
-      objects: [
-        makeObj({
-          id: 'ring-paint',
-          type: 'ring',
-          label: 'Okrągłe płótno',
-          x: 540,
-          y: 960,
-          radius: 440,
-          thickness: 14,
-          gapAngle: 0,
-          rotationSpeed: 0,
-          color: '#E2E8F0',
-          elasticity: 1.01,
-        }),
-        makeObj({
-          id: 'emitter-paint',
-          type: 'ball_emitter',
-          label: 'Pędzel',
-          x: 540,
-          y: 900,
-          emitterCount: 1,
-          emitterSpeed: 940,
-          emitterSpread: Math.PI * 2,
-          color: '#A78BFA',
-        }),
-      ],
-    }),
+    roundSec: 20,
+    arena: {},
+    physics: { ballSize: 46, ballSpeed: 1350, gravity: 0 },
+    visual: { trailLength: 0 },
   },
   {
     id: 'target',
     name: 'Target',
-    shortDesc: 'Trafiaj ponumerowane segmenty ściany w kolejności',
-    accent: '#FB7185',
+    shortDesc: 'Kulka musi trafić w ponumerowane pola po kolei.',
+    look: 'arcade',
+    hookText: 'Czy trafi wszystkie po kolei?',
     defaultDuration: 20,
-    createScene: () => ({
-      physics: {
-        ballSize: 24,
-        ballSpeed: 760,
-        gravity: 480,
-        bounceForce: 1.01,
-        elasticity: 1.01,
-        numberOfBalls: 1,
-        spawnRate: 0,
-        ballAcceleration: 0.01,
-      },
-      visual: {
-        ...VISUAL_PRESETS.neon.visual,
-        backgroundColor: '#090C14',
-        backgroundColor2: '#171329',
-        ballPalette: ['#FFFFFF', '#FB7185'],
-        accentColor: '#FB7185',
-        trailLength: 22,
-        hookText: 'Traf wszystkie po kolei!',
-        showCounterHud: true,
-      },
-      objects: [
-        makeObj({
-          id: 'ring-target',
-          type: 'ring',
-          label: 'Pierścień celów 1-10',
-          x: 540,
-          y: 960,
-          radius: 425,
-          thickness: 26,
-          gapAngle: 0,
-          rotationSpeed: 0.35,
-          color: '#FB7185',
-          elasticity: 1.02,
-          segments: buildTargetSegments(10, [
-            '#FB7185',
-            '#FB923C',
-            '#FACC15',
-            '#4ADE80',
-            '#2DD4BF',
-            '#38BDF8',
-            '#818CF8',
-            '#C084FC',
-            '#F472B6',
-            '#F87171',
-          ]),
-        }),
-        makeObj({
-          id: 'emitter-tgt',
-          type: 'ball_emitter',
-          label: 'Start kulki',
-          x: 540,
-          y: 960,
-          emitterCount: 1,
-          emitterSpeed: 760,
-          emitterSpread: Math.PI * 2,
-          color: '#FFFFFF',
-        }),
-      ],
-    }),
+    roundSec: 20,
+    arena: { segments: 12, spinDeg: 12 },
+    physics: { ballSize: 24, ballSpeed: 1600, gravity: 800 },
   },
   {
     id: 'grow',
     name: 'Grow',
-    shortDesc: 'Kulka rośnie z każdym odbiciem aż wypełni krąg',
-    accent: '#FB923C',
+    shortDesc: 'Po każdym odbiciu kulka jest większa, aż wypełni krąg.',
+    look: 'ember',
+    hookText: 'Czy wypełni cały krąg?',
     defaultDuration: 15,
-    createScene: () => ({
-      physics: {
-        ballSize: 16,
-        ballSpeed: 720,
-        gravity: 560,
-        bounceForce: 1.01,
-        elasticity: 1.01,
-        numberOfBalls: 1,
-        growRate: 4.5,
-        maxBallRadius: 418,
-      },
-      visual: {
-        ...VISUAL_PRESETS.sunset.visual,
-        ballPalette: ['#FB923C', '#FACC15', '#F43F5E'],
-        accentColor: '#FB923C',
-        glowIntensity: 1.35,
-        trailLength: 20,
-        hookText: 'Czy wypełni cały krąg?',
-      },
-      objects: [
-        makeObj({
-          id: 'ring-grow',
-          type: 'ring',
-          label: 'Arena zamknięta',
-          x: 540,
-          y: 960,
-          radius: 430,
-          thickness: 16,
-          gapAngle: 0,
-          rotationSpeed: 0,
-          color: '#FED7AA',
-          elasticity: 1.02,
-        }),
-        makeObj({
-          id: 'emitter-grow',
-          type: 'ball_emitter',
-          label: 'Kulka rosnąca',
-          x: 540,
-          y: 880,
-          emitterCount: 1,
-          emitterSpeed: 720,
-          emitterSpread: Math.PI * 2,
-          color: '#FB923C',
-        }),
-      ],
-    }),
+    roundSec: 14,
+    arena: {},
+    physics: { ballSize: 18, ballSpeed: 1250, gravity: 900, growRate: 7 },
+    visual: { trailLength: 12 },
   },
   {
     id: 'shatter',
     name: 'Shatter',
-    shortDesc: 'Ściany z segmentów z HP pękają i rozpadają się',
-    accent: '#22D3EE',
-    defaultDuration: 20,
-    createScene: () => ({
-      physics: {
-        ballSize: 22,
-        ballSpeed: 840,
-        gravity: 480,
-        bounceForce: 1.02,
-        elasticity: 1.02,
-        numberOfBalls: 1,
-        spawnRate: 0,
-      },
-      visual: {
-        ...VISUAL_PRESETS.glass.visual,
-        backgroundColor: '#070D18',
-        backgroundColor2: '#111C33',
-        ballPalette: ['#FFFFFF', '#22D3EE'],
-        accentColor: '#22D3EE',
-        screenShake: 1.1,
-        particleIntensity: 1.5,
-        hookText: 'Przebij wszystkie segmenty!',
-      },
-      objects: [
-        makeObj({
-          id: 'shat-ring-1',
-          type: 'ring',
-          label: 'Mur wewnętrzny',
-          x: 540,
-          y: 960,
-          radius: 215,
-          thickness: 22,
-          gapAngle: 0,
-          rotationSpeed: 0.45,
-          color: '#22D3EE',
-          elasticity: 1.03,
-          segments: buildShatterSegments('sr1', 8, 2, '#22D3EE'),
-        }),
-        makeObj({
-          id: 'shat-ring-2',
-          type: 'ring',
-          label: 'Mur środkowy',
-          x: 540,
-          y: 960,
-          radius: 320,
-          thickness: 22,
-          gapAngle: 0,
-          rotationSpeed: -0.35,
-          color: '#818CF8',
-          elasticity: 1.03,
-          segments: buildShatterSegments('sr2', 10, 3, '#818CF8'),
-        }),
-        makeObj({
-          id: 'shat-ring-3',
-          type: 'ring',
-          label: 'Mur zewnętrzny',
-          x: 540,
-          y: 960,
-          radius: 425,
-          thickness: 24,
-          gapAngle: 0,
-          rotationSpeed: 0.25,
-          color: '#F472B6',
-          elasticity: 1.03,
-          segments: buildShatterSegments('sr3', 12, 4, '#F472B6'),
-        }),
-        makeObj({
-          id: 'emitter-shatter',
-          type: 'ball_emitter',
-          label: 'Kulka burząca',
-          x: 540,
-          y: 960,
-          emitterCount: 1,
-          emitterSpeed: 840,
-          emitterSpread: Math.PI * 2,
-          color: '#FFFFFF',
-        }),
-      ],
-    }),
+    shortDesc: 'Kulka rozbija mury cegła po cegle i szuka wyjścia.',
+    look: 'rainbow',
+    hookText: 'Ile cegieł do wyjścia?',
+    defaultDuration: 15,
+    roundSec: 16,
+    arena: { ringCount: 7, innerRadius: 168, outerRadius: 426, segments: 30, spinDeg: 9 },
+    physics: { ballSize: 15, ballSpeed: 1450, gravity: 700 },
   },
   {
     id: 'color',
     name: 'Color Match',
-    shortDesc: 'Kulka zmienia kolor i niszczy pasujący segment ściany',
-    accent: '#C084FC',
-    defaultDuration: 20,
-    createScene: () => {
-      const colors = [
-        '#F43F5E',
-        '#FB923C',
-        '#FACC15',
-        '#4ADE80',
-        '#22D3EE',
-        '#60A5FA',
-        '#C084FC',
-        '#F472B6',
-      ];
-      return {
-        physics: {
-          ballSize: 26,
-          ballSpeed: 760,
-          gravity: 500,
-          bounceForce: 1.02,
-          elasticity: 1.02,
-          numberOfBalls: 1,
-        },
-        visual: {
-          ...VISUAL_PRESETS.neon.visual,
-          backgroundStyle: 'pulse',
-          backgroundColor: '#0A0714',
-          backgroundColor2: '#1A1130',
-          ballPalette: colors,
-          accentColor: '#C084FC',
-          glowIntensity: 1.4,
-          trailLength: 22,
-          hookText: 'Dopasuj kolor i ucieknij!',
-        },
-        objects: [
-          makeObj({
-            id: 'ring-color-match',
-            type: 'ring',
-            label: 'Pierścień kolorów',
-            x: 540,
-            y: 960,
-            radius: 425,
-            thickness: 26,
-            gapAngle: 0,
-            rotationSpeed: 0.4,
-            color: '#C084FC',
-            elasticity: 1.02,
-            segments: buildColorMatchSegments(colors),
-          }),
-          makeObj({
-            id: 'emitter-color',
-            type: 'ball_emitter',
-            label: 'Start kulki',
-            x: 540,
-            y: 940,
-            emitterCount: 1,
-            emitterSpeed: 760,
-            emitterSpread: Math.PI * 2,
-            color: '#F43F5E',
-          }),
-        ],
-      };
-    },
+    shortDesc: 'Kulka niszczy tylko pole w swoim kolorze, a potem zmienia kolor.',
+    look: 'arcade',
+    hookText: 'Trafi w swój kolor?',
+    defaultDuration: 15,
+    roundSec: 18,
+    arena: { segments: 9, spinDeg: 14 },
+    physics: { ballSize: 26, ballSpeed: 1600, gravity: 800 },
   },
   {
     id: 'portal',
     name: 'Portal',
-    shortDesc: 'Pary portali na ścianie teleportują i pękają po użyciu',
-    accent: '#60A5FA',
+    shortDesc: 'Portale przerzucają kulkę na drugą stronę. Zużyta para zostawia dziury w ścianie.',
+    look: 'lagoon',
+    hookText: 'Którędy wyjdzie?',
     defaultDuration: 15,
-    createScene: () => ({
-      physics: {
-        ballSize: 24,
-        ballSpeed: 760,
-        gravity: 520,
-        bounceForce: 1.01,
-        elasticity: 1.01,
-        numberOfBalls: 1,
-        portalBoost: 1.08,
-        spawnRate: 0,
-        maxBalls: 20,
-      },
-      visual: {
-        ...VISUAL_PRESETS.neon.visual,
-        backgroundColor: '#070A12',
-        backgroundColor2: '#11162B',
-        ballPalette: ['#FFFFFF', '#38BDF8', '#F472B6'],
-        accentColor: '#60A5FA',
-        trailLength: 24,
-        glowIntensity: 1.35,
-        hookText: 'Rozbij portale, by uciec!',
-      },
-      objects: [
-        makeObj({
-          id: 'ring-portal-wall',
-          type: 'ring',
-          label: 'Pierścień z portalami',
-          x: 540,
-          y: 960,
-          radius: 425,
-          thickness: 24,
-          gapAngle: 0,
-          rotationSpeed: 0.3,
-          color: '#64748B',
-          elasticity: 1.02,
-          segments: buildPortalWallSegments(),
-        }),
-        makeObj({
-          id: 'emitter-portal',
-          type: 'ball_emitter',
-          label: 'Emiter',
-          x: 540,
-          y: 920,
-          emitterCount: 1,
-          emitterSpeed: 760,
-          emitterSpread: Math.PI * 2,
-          color: '#FFFFFF',
-        }),
-      ],
-    }),
+    roundSec: 16,
+    arena: { portalPairs: 3, portalUses: 2, spinDeg: 16 },
+    physics: { ballSize: 22, ballSpeed: 1450, gravity: 800, portalBoost: 1.15 },
   },
   {
     id: 'math',
     name: 'Math',
-    shortDesc: 'Bramki x2, +4, /2 i +6 mnożą spadające kulki',
-    accent: '#4ADE80',
+    shortDesc: 'Bramki mnożą i dzielą spadające kulki. Na dole liczy się wynik.',
+    look: 'paper',
+    hookText: 'Ile kulek dotrze na dół?',
     defaultDuration: 15,
-    createScene: () => ({
-      physics: {
-        ballSize: 16,
-        ballSpeed: 320,
-        gravity: 820,
-        bounceForce: 0.92,
-        elasticity: 0.9,
-        numberOfBalls: 6,
-        maxBalls: 320,
-        spawnRate: 0.5,
-      },
-      visual: {
-        ...VISUAL_PRESETS.minimal.visual,
-        backgroundStyle: 'gradient',
-        backgroundColor: '#0A1016',
-        backgroundColor2: '#131C26',
-        ballPalette: ['#4ADE80', '#38BDF8', '#FACC15', '#FB923C'],
-        accentColor: '#4ADE80',
-        trailLength: 14,
-        hookText: 'Ile kulek dotrze na dół?',
-      },
-      objects: [
-        makeObj({
-          id: 'emitter-math-l',
-          type: 'ball_emitter',
-          label: 'Wejście lewe',
-          x: 340,
-          y: 280,
-          emitterCount: 3,
-          emitterSpeed: 220,
-          emitterSpread: 0.9,
-          color: '#38BDF8',
-        }),
-        makeObj({
-          id: 'emitter-math-r',
-          type: 'ball_emitter',
-          label: 'Wejście prawe',
-          x: 740,
-          y: 280,
-          emitterCount: 3,
-          emitterSpeed: 220,
-          emitterSpread: 0.9,
-          color: '#4ADE80',
-        }),
-        makeObj({
-          id: 'gate-mul2',
-          type: 'math_gate',
-          label: 'Bramka x2',
-          x: 340,
-          y: 610,
-          width: 280,
-          height: 76,
-          mathOp: 'mul',
-          mathValue: 2,
-          color: '#38BDF8',
-        }),
-        makeObj({
-          id: 'gate-add4',
-          type: 'math_gate',
-          label: 'Bramka +4',
-          x: 740,
-          y: 610,
-          width: 280,
-          height: 76,
-          mathOp: 'add',
-          mathValue: 4,
-          color: '#4ADE80',
-        }),
-        makeObj({
-          id: 'div-wall',
-          type: 'wall',
-          label: 'Rozdzielacz',
-          x: 540,
-          y: 860,
-          width: 24,
-          height: 170,
-          color: '#CBD5E1',
-          elasticity: 0.95,
-        }),
-        makeObj({
-          id: 'gate-div2',
-          type: 'math_gate',
-          label: 'Bramka /2',
-          x: 320,
-          y: 1120,
-          width: 280,
-          height: 76,
-          mathOp: 'div',
-          mathValue: 2,
-          color: '#F87171',
-        }),
-        makeObj({
-          id: 'gate-add6',
-          type: 'math_gate',
-          label: 'Bramka +6',
-          x: 760,
-          y: 1120,
-          width: 280,
-          height: 76,
-          mathOp: 'add',
-          mathValue: 6,
-          color: '#A78BFA',
-        }),
-        makeObj({
-          id: 'floor-math',
-          type: 'wall',
-          label: 'Meta',
-          x: 540,
-          y: 1620,
-          width: 820,
-          height: 24,
-          color: '#E2E8F0',
-          elasticity: 0.72,
-        }),
-      ],
-    }),
+    roundSec: 30,
+    arena: {},
+    physics: {
+      ballSize: 12,
+      ballSpeed: 420,
+      gravity: 1300,
+      elasticity: 0.62,
+      numberOfBalls: 1,
+      spawnRate: 1.6,
+      maxBalls: 240,
+    },
+    visual: { trailLength: 8 },
   },
 ];
 
@@ -1089,160 +530,179 @@ export function getModeDefinition(modeId: GameModeId): GameModeDefinition {
   return GAME_MODES.find((m) => m.id === modeId) ?? GAME_MODES[0];
 }
 
-export function createProjectForMode(modeId: GameModeId, seed?: number): ProjectScene {
+export function createProjectForMode(modeId: GameModeId, seed?: number, look?: LookId): ProjectScene {
   const def = getModeDefinition(modeId);
-  const preset = def.createScene();
+  const arena = createDefaultArena(def.arena);
   return {
-    id: `scene-${modeId}-${Date.now()}`,
-    name: `ViralBalls - ${def.name}`,
-    mode: modeId,
-    physics: createDefaultPhysics({
-      ...preset.physics,
-      ...(seed !== undefined ? { seed } : {}),
-    }),
-    visual: createDefaultVisual(preset.visual),
+    id: `scene-${def.id}-${Date.now()}`,
+    name: def.name,
+    mode: def.id,
+    arena,
+    physics: createDefaultPhysics({ ...def.physics, ...(seed !== undefined ? { seed } : {}) }),
+    visual: createDefaultVisual(look ?? def.look, { hookText: def.hookText, ...def.visual }),
     audio: createDefaultAudio(),
     exportConfig: createDefaultExportConfig({ durationSec: def.defaultDuration }),
-    objects: preset.objects.map((o) => ({
-      ...o,
-      ...(o.segments ? { segments: o.segments.map((s) => ({ ...s })) } : {}),
-    })),
+    objects: buildArena(def.id, arena),
     updatedAt: Date.now(),
   };
 }
 
-export function createTemplateObject(type: SceneObject['type'], existingCount: number): SceneObject {
-  const id = `${type}-${Date.now()}-${existingCount}`;
-  const cx = 540 + ((existingCount % 3) - 1) * 90;
-  const cy = 960 + ((existingCount % 4) - 1.5) * 80;
+/** Rebuilds the mode's own objects after a rule change; positions, colours and added objects stay. */
+export function rebuildArena(scene: ProjectScene): SceneObject[] {
+  const before = new Map(scene.objects.filter((o) => o.role === 'arena').map((o) => [o.id, o]));
+  const fresh = buildArena(scene.mode, scene.arena).map((o) => {
+    const old = before.get(o.id);
+    if (!old) return o;
+    return { ...o, x: old.x, y: old.y, color: old.color, enabled: old.enabled, elasticity: old.elasticity };
+  });
+  return [...fresh, ...scene.objects.filter((o) => o.role !== 'arena')];
+}
+
+export function createTemplateObject(type: SceneObject['type'], existing: SceneObject[]): SceneObject {
+  const same = existing.filter((o) => o.type === type).length;
+  const count = existing.length;
+  const id = `${type}-${Date.now()}-${count}`;
+  const n = same + 1;
+  const x = ARENA_X + ((n % 3) - 1) * 110;
+  const y = ARENA_Y + ((n % 4) - 1.5) * 90;
   switch (type) {
     case 'ball_emitter':
-      return makeObj({
-        id,
-        type,
-        label: `Emiter ${existingCount + 1}`,
-        x: cx,
-        y: 360,
-        emitterCount: 3,
-        emitterSpeed: 520,
-        emitterSpread: 1.8,
-        color: '#38BDF8',
-      });
+      return makeObj({ id, type, label: `Emiter ${n}`, x, y: 620, emitterCount: 3, emitterSpeed: 520, emitterSpread: 1.8 });
     case 'wall':
-      return makeObj({
-        id,
-        type,
-        label: `Ściana ${existingCount + 1}`,
-        x: cx,
-        y: cy,
-        width: 260,
-        height: 24,
-        color: '#CBD5E1',
-        elasticity: 0.96,
-      });
+      return makeObj({ id, type, label: `Ściana ${n}`, x, y, width: 260, height: 20 });
     case 'platform':
-      return makeObj({
-        id,
-        type,
-        label: `Platforma ${existingCount + 1}`,
-        x: cx,
-        y: cy,
-        width: 300,
-        height: 18,
-        angle: 0.2,
-        color: '#FBBF24',
-        elasticity: 1.05,
-      });
+      return makeObj({ id, type, label: `Platforma ${n}`, x, y, width: 280, height: 16, angle: 0.2, elasticity: 1.05 });
     case 'spinner':
-      return makeObj({
-        id,
-        type,
-        label: `Wirnik ${existingCount + 1}`,
-        x: cx,
-        y: cy,
-        width: 220,
-        height: 18,
-        rotationSpeed: 1.4,
-        color: '#F97316',
-        elasticity: 1.04,
-      });
+      return makeObj({ id, type, label: `Wirnik ${n}`, x, y, width: 220, height: 16, rotationSpeed: 1.4 });
     case 'spike':
-      return makeObj({
-        id,
-        type,
-        label: `Kolce ${existingCount + 1}`,
-        x: cx,
-        y: cy,
-        width: 120,
-        height: 36,
-        color: '#EF4444',
-        elasticity: 0.9,
-      });
+      return makeObj({ id, type, label: `Kolce ${n}`, x, y, width: 120, height: 34, elasticity: 0.9 });
     case 'target':
+      return makeObj({ id, type, label: `Cel ${n}`, x, y, radius: 44, points: 100 });
+    case 'portal': {
+      const pair = Math.floor(same / 2) + 1;
       return makeObj({
         id,
         type,
-        label: `Cel ${existingCount + 1}`,
-        x: cx,
-        y: cy,
-        radius: 50,
-        points: 100,
-        color: '#FB7185',
+        label: `Portal ${pair}${same % 2 === 0 ? 'A' : 'B'}`,
+        x,
+        y,
+        radius: 58,
+        portalPairId: `pair-${pair}`,
+        portalRole: same % 2 === 0 ? 'a' : 'b',
       });
-    case 'portal':
-      return makeObj({
-        id,
-        type,
-        label: `Portal ${existingCount + 1}`,
-        x: cx,
-        y: cy,
-        radius: 68,
-        portalPairId: 'pair-1',
-        portalRole: existingCount % 2 === 0 ? 'a' : 'b',
-        color: existingCount % 2 === 0 ? '#38BDF8' : '#FB923C',
-      });
+    }
     case 'math_gate':
-      return makeObj({
-        id,
-        type,
-        label: `Bramka +3`,
-        x: cx,
-        y: cy,
-        width: 250,
-        height: 70,
-        mathOp: 'add',
-        mathValue: 3,
-        color: '#4ADE80',
-      });
+      return makeObj({ id, type, label: 'Bramka +3', x, y, width: 260, height: 74, mathOp: 'add', mathValue: 3 });
     case 'shatter_block':
-      return makeObj({
-        id,
-        type,
-        label: `Blok ${existingCount + 1}`,
-        x: cx,
-        y: cy,
-        width: 140,
-        height: 56,
-        hp: 3,
-        maxHp: 3,
-        color: '#22D3EE',
-        elasticity: 1.02,
-      });
+      return makeObj({ id, type, label: `Blok ${n}`, x, y, width: 130, height: 48, hp: 3, maxHp: 3 });
     case 'ring':
       return makeObj({
         id,
         type,
-        label: `Pierścień ${existingCount + 1}`,
-        x: 540,
-        y: 960,
-        radius: 340,
-        thickness: 14,
-        gapAngle: 0.65,
+        label: `Pierścień ${n}`,
+        x: ARENA_X,
+        y: ARENA_Y,
+        radius: 300,
+        thickness: 12,
+        gapAngle: 0.8,
         gapCenter: 0,
-        rotationSpeed: 0.85,
-        color: '#38BDF8',
-        elasticity: 1.02,
+        rotationSpeed: 0.9,
         breakable: true,
       });
   }
+}
+
+/* ---------- Loading projects, also those saved by earlier versions ---------- */
+
+type Loose = Record<string, unknown>;
+const isObject = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Keeps the known keys whose type matches the defaults. */
+function pick<T extends object>(defaults: T, raw: unknown): T {
+  if (!isObject(raw)) return defaults;
+  const out = { ...defaults } as Loose;
+  for (const [key, value] of Object.entries(defaults)) {
+    const next = raw[key];
+    if (next === undefined || next === null) continue;
+    if (Array.isArray(value) ? Array.isArray(next) : typeof next === typeof value) {
+      if (typeof next === 'number' && !Number.isFinite(next)) continue;
+      out[key] = next;
+    }
+  }
+  return out as T;
+}
+
+const LEGACY_LOOKS: Record<string, LookId> = {
+  neon: 'rainbow',
+  minimal: 'contrast',
+  glass: 'ice',
+  retro: 'arcade',
+  sunset: 'ember',
+};
+
+function normalizeObjects(raw: unknown[], mode: GameModeId, legacy: boolean): SceneObject[] {
+  const objects: SceneObject[] = [];
+  for (const item of raw) {
+    if (!isObject(item) || typeof item.type !== 'string' || typeof item.id !== 'string') continue;
+    const o = item as unknown as SceneObject;
+    const arenaPart = legacy && (o.type === 'ring' || o.type === 'ball_emitter');
+    objects.push({
+      ...makeObj({ id: o.id, type: o.type, label: o.label ?? o.id, x: Number(o.x) || ARENA_X, y: Number(o.y) || ARENA_Y }),
+      ...o,
+      ...(arenaPart ? { role: 'arena' as const } : {}),
+      ...(legacy && o.type === 'ring' && (mode === 'target' || mode === 'color') ? { rail: true } : {}),
+      ...(o.segments
+        ? {
+            segments: o.segments.map((s, i) => ({
+              ...s,
+              ...(mode === 'color' && s.colorIndex === undefined ? { colorIndex: i } : {}),
+            })),
+          }
+        : {}),
+    });
+  }
+  return objects;
+}
+
+/** Turns any stored or imported project into a complete scene. */
+export function normalizeProject(raw: unknown): ProjectScene {
+  const source = isObject(raw) ? raw : {};
+  const mode = GAME_MODES.some((m) => m.id === source.mode) ? (source.mode as GameModeId) : 'classic';
+  const base = createProjectForMode(mode);
+  const legacy = !isObject(source.arena);
+
+  const physics = pick(base.physics, source.physics);
+  const rawPhysics = isObject(source.physics) ? source.physics : {};
+  if (legacy) {
+    const force = typeof rawPhysics.bounceForce === 'number' ? rawPhysics.bounceForce : 1;
+    physics.elasticity = Math.max(0.3, Math.min(1.05, physics.elasticity * force));
+    physics.frameWalls = true;
+  }
+
+  const rawVisual = isObject(source.visual) ? source.visual : {};
+  const styleKey = String(rawVisual.style ?? base.visual.style);
+  const style = LEGACY_LOOKS[styleKey] ?? getLook(styleKey as LookId).id;
+  const visual = { ...pick(createDefaultVisual(style, { hookText: base.visual.hookText }), rawVisual), style };
+
+  const rawAudio = isObject(source.audio) ? source.audio : {};
+  const audio = pick(base.audio, rawAudio);
+  if ((audio.scale as string) === 'marimba') audio.scale = 'pentatonic';
+  audio.bgmName = typeof rawAudio.bgmName === 'string' ? rawAudio.bgmName : null;
+  const rawCategories = isObject(rawAudio.categories) ? rawAudio.categories : {};
+  audio.categories = Object.fromEntries(
+    AUDIO_CATEGORIES.map((key) => [key, pick(base.audio.categories[key], rawCategories[key])])
+  ) as AudioConfig['categories'];
+
+  return {
+    id: typeof source.id === 'string' ? source.id : base.id,
+    name: typeof source.name === 'string' && source.name.trim() ? source.name : base.name,
+    mode,
+    arena: pick(base.arena, source.arena),
+    physics,
+    visual,
+    audio,
+    exportConfig: pick(base.exportConfig, source.exportConfig),
+    objects: Array.isArray(source.objects) ? normalizeObjects(source.objects, mode, legacy) : base.objects,
+    updatedAt: typeof source.updatedAt === 'number' ? source.updatedAt : Date.now(),
+  };
 }

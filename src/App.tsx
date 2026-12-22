@@ -1,5 +1,5 @@
 import { ChevronDown, Layers, Palette, Sliders, Sparkles, Volume2, Box } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ExportModal } from './components/ExportModal';
 import { LeftPanel } from './components/LeftPanel';
 import { ProjectsModal } from './components/ProjectsModal';
@@ -12,8 +12,9 @@ import { createHistory, pushHistory, redoHistory, undoHistory } from './engine/h
 import {
   createProjectForMode,
   createTemplateObject,
-  VISUAL_PRESETS,
+  normalizeProject,
 } from './engine/presets';
+import { getLook, LOOKS, lookVisual } from './engine/looks';
 import { renderSimulationFrame } from './engine/renderer';
 import { createInitialSimulation, stepSimulation } from './engine/simulation';
 import {
@@ -29,13 +30,13 @@ import {
   AudioConfig,
   ExportConfig,
   GameModeId,
+  LookId,
   PhysicsConfig,
   ProjectScene,
   SceneObject,
   SceneObjectType,
   SimulationState,
   VisualConfig,
-  VisualStyleId,
 } from './engine/types';
 
 function cloneScene(scene: ProjectScene): ProjectScene {
@@ -189,10 +190,34 @@ export default function App() {
     return () => cancelAnimationFrame(rafId);
   }, [drawCurrent]);
 
+  // Rules, objects and clip length decide the whole run, so a change starts it again.
+  const runKey = JSON.stringify([scene.mode, scene.physics, scene.arena, scene.objects, scene.exportConfig.durationSec]);
+  const lastRunKey = useRef(runKey);
+  useLayoutEffect(() => {
+    if (lastRunKey.current === runKey) return;
+    lastRunKey.current = runKey;
+    resetSimulation(sceneRef.current);
+  }, [runKey, resetSimulation]);
+
   // Redraw immediately when paused and scene, edit mode, selection, or safe guides change
   useEffect(() => {
     drawCurrent();
   }, [scene, editMode, selectedObjectId, showSafeGuides, drawCurrent]);
+
+  // Browsers keep sound off until the first click or key press.
+  useEffect(() => {
+    const unlock = () => {
+      const { instrument, scale } = sceneRef.current.audio;
+      audioRef.current?.ensureContext();
+      audioRef.current?.warmUp(instrument, scale);
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   // Keyboard shortcuts (Space = Play/Pause, Ctrl+Z/Shift+Z = Undo/Redo, Delete = remove selected object)
   useEffect(() => {
@@ -236,23 +261,7 @@ export default function App() {
         const next = cloneScene(h.present);
         updater(next);
         next.updatedAt = Date.now();
-        if (resetSim) {
-          simRef.current = createInitialSimulation(next);
-          setHud({
-            frame: 0,
-            activeBalls: simRef.current.stats.activeBalls,
-            collisions: 0,
-          });
-        } else {
-          // Keep live object geometry synced during edit mode
-          simRef.current.objects = next.objects.map((o) => ({
-            ...o,
-            hp:
-              o.type === 'shatter_block'
-                ? simRef.current.objects.find((so) => so.id === o.id)?.hp ?? o.maxHp ?? o.hp ?? 3
-                : o.hp,
-          }));
-        }
+        if (resetSim) simRef.current = createInitialSimulation(next);
         return pushHistory(h, next);
       });
     },
@@ -288,23 +297,18 @@ export default function App() {
     }, false);
   };
 
-  const handleApplyVisualPreset = (styleId: VisualStyleId) => {
-    const preset = VISUAL_PRESETS[styleId];
+  const handleApplyVisualPreset = (styleId: LookId) => {
     commitScene((draft) => {
-      draft.visual = {
-        ...draft.visual,
-        ...preset.visual,
-        ballPalette: [...(preset.visual.ballPalette ?? draft.visual.ballPalette)],
-      };
+      draft.visual = { ...draft.visual, ...lookVisual(styleId) };
     }, false);
-    showToast(`Preset: ${preset.name}`);
+    showToast(`Styl: ${getLook(styleId).name}`);
   };
 
   const handleUpdateAudio = (patch: Partial<AudioConfig>) => {
     setHistory((h) => {
       const next = cloneScene(h.present);
       next.audio = { ...next.audio, ...patch };
-      audioRef.current?.updateBgmVolume(next.audio);
+      audioRef.current?.applyConfig(next.audio);
       if (patch.enabled === false || patch.bgmEnabled === false) {
         audioRef.current?.stopBgm();
       } else if (isPlayingRef.current && next.audio.enabled && next.audio.bgmEnabled) {
@@ -340,7 +344,7 @@ export default function App() {
   };
 
   const handleAddObject = (type: SceneObjectType) => {
-    const newObj = createTemplateObject(type, scene.objects.length);
+    const newObj = createTemplateObject(type, scene.objects);
     commitScene((draft) => {
       draft.objects.push(newObj);
     }, false);
@@ -392,16 +396,10 @@ export default function App() {
 
   const handleRandomize = () => {
     const newSeed = Math.floor(Math.random() * 900000) + 1000;
-    const styles = Object.keys(VISUAL_PRESETS) as VisualStyleId[];
-    const styleId = styles[newSeed % styles.length];
-    const preset = VISUAL_PRESETS[styleId];
+    const styleId = LOOKS[newSeed % LOOKS.length].id;
     commitScene((draft) => {
       draft.physics.seed = newSeed;
-      draft.visual = {
-        ...draft.visual,
-        ...preset.visual,
-        ballPalette: [...(preset.visual.ballPalette ?? draft.visual.ballPalette)],
-      };
+      draft.visual = { ...draft.visual, ...lookVisual(styleId) };
     }, true);
     showToast(`Nowy seed: ${newSeed}`);
   };
@@ -423,7 +421,7 @@ export default function App() {
   };
 
   const handleLoadSaved = (summary: SavedProjectSummary) => {
-    const loaded = cloneScene(summary.scene);
+    const loaded = normalizeProject(summary.scene);
     setHistory((h) => pushHistory(h, loaded));
     setSelectedObjectId(null);
     resetSimulation(loaded);
@@ -433,7 +431,7 @@ export default function App() {
 
   const handleImportJson = async (file: File) => {
     try {
-      const loaded = await readProjectJson(file);
+      const loaded = normalizeProject(await readProjectJson(file));
       setHistory((h) => pushHistory(h, loaded));
       setSelectedObjectId(null);
       resetSimulation(loaded);

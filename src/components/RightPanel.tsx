@@ -1,7 +1,7 @@
 import { Play, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
 import { ChangeEvent, useEffect, useState } from 'react';
-import { AUDIO_CATEGORY_LABELS } from '../engine/audio';
-import { VISUAL_PRESETS } from '../engine/presets';
+import { AUDIO_CATEGORY_LABELS, INSTRUMENTS } from '../engine/audio';
+import { LOOKS } from '../engine/looks';
 import {
   AudioCategory,
   AudioConfig,
@@ -11,7 +11,7 @@ import {
   ProjectScene,
   SceneObject,
   VisualConfig,
-  VisualStyleId,
+  LookId,
 } from '../engine/types';
 import { PanelSection, StudioSlider, StudioToggle } from './ControlPrimitives';
 
@@ -25,7 +25,7 @@ interface RightPanelProps {
   onPreviewAudioCategory: (category: AudioCategory) => void;
   onUploadBgm: (file: File) => void;
   onClearBgm: () => void;
-  onApplyVisualPreset: (styleId: VisualStyleId) => void;
+  onApplyVisualPreset: (styleId: LookId) => void;
   onUpdateObject: (id: string, patch: Partial<SceneObject>) => void;
   onDeleteObject: (id: string) => void;
   onRandomizeSeed: () => void;
@@ -131,11 +131,6 @@ export function RightPanel({
                   className="flex-1 bg-[#1B1F27] border border-[#2A303D] rounded px-2.5 py-1 font-mono text-xs text-white tabular-nums focus:outline-none focus:border-[#F97316]"
                 />
               </div>
-              <StudioToggle
-                label="Tryb deterministyczny"
-                checked={scene.physics.deterministic}
-                onChange={(v) => onUpdatePhysics({ deterministic: v })}
-              />
             </PanelSection>
 
             <PanelSection title="Parametry kulek">
@@ -152,7 +147,7 @@ export function RightPanel({
                 label="Prędkość początkowa"
                 value={scene.physics.ballSpeed}
                 min={100}
-                max={1500}
+                max={2400}
                 step={10}
                 unit=" px/s"
                 onChange={(v) => onUpdatePhysics({ ballSpeed: v })}
@@ -164,14 +159,6 @@ export function RightPanel({
                 max={80}
                 step={1}
                 onChange={(v) => onUpdatePhysics({ numberOfBalls: v })}
-              />
-              <StudioSlider
-                label="Masa kulki"
-                value={scene.physics.ballMass}
-                min={0.2}
-                max={5}
-                step={0.1}
-                onChange={(v) => onUpdatePhysics({ ballMass: v })}
               />
               <StudioSlider
                 label="Przyspieszenie"
@@ -211,14 +198,6 @@ export function RightPanel({
                 onChange={(v) => onUpdatePhysics({ gravity: v })}
               />
               <StudioSlider
-                label="Siła odbicia"
-                value={scene.physics.bounceForce}
-                min={0.5}
-                max={1.3}
-                step={0.01}
-                onChange={(v) => onUpdatePhysics({ bounceForce: v })}
-              />
-              <StudioSlider
                 label="Elastyczność"
                 value={scene.physics.elasticity}
                 min={0.3}
@@ -233,22 +212,6 @@ export function RightPanel({
                 max={0.25}
                 step={0.005}
                 onChange={(v) => onUpdatePhysics({ friction: v })}
-              />
-              <StudioSlider
-                label="Czułość kolizji"
-                value={scene.physics.collisionSensitivity}
-                min={0.7}
-                max={1.3}
-                step={0.02}
-                onChange={(v) => onUpdatePhysics({ collisionSensitivity: v })}
-              />
-              <StudioSlider
-                label="Gęstość obiektów"
-                value={scene.physics.objectDensity}
-                min={0.5}
-                max={2}
-                step={0.05}
-                onChange={(v) => onUpdatePhysics({ objectDensity: v })}
               />
               <StudioSlider
                 label="Prędkość symulacji"
@@ -330,8 +293,8 @@ export function RightPanel({
           <>
             <PanelSection title="Presety graficzne">
               <div className="grid grid-cols-1 gap-1.5">
-                {(Object.keys(VISUAL_PRESETS) as VisualStyleId[]).map((id) => {
-                  const preset = VISUAL_PRESETS[id];
+                {LOOKS.map((preset) => {
+                  const id = preset.id;
                   const active = scene.visual.style === id;
                   return (
                     <button
@@ -346,10 +309,9 @@ export function RightPanel({
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-medium">{preset.name}</div>
-                        <div className="text-[10px] text-[#8490A4] truncate">{preset.desc}</div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0 ml-2">
-                        {(preset.visual.ballPalette ?? []).slice(0, 3).map((hex) => (
+                        {preset.visual.ringColors.slice(0, 3).map((hex) => (
                           <span
                             key={hex}
                             className="w-2.5 h-2.5 rounded-xs"
@@ -413,13 +375,13 @@ export function RightPanel({
                 onChange={(v) => onUpdateVisual({ collisionFlash: v })}
               />
               <StudioSlider
-                label="Grubość obramowania"
-                value={scene.visual.borderWidth}
-                min={0}
-                max={14}
-                step={1}
-                unit=" px"
-                onChange={(v) => onUpdateVisual({ borderWidth: v })}
+                label="Grubość linii"
+                value={scene.visual.lineWidth}
+                min={0.5}
+                max={1.8}
+                step={0.05}
+                unit="×"
+                onChange={(v) => onUpdateVisual({ lineWidth: v })}
               />
               <StudioSlider
                 label="Przejścia kolorów"
@@ -469,11 +431,11 @@ export function RightPanel({
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-[10px] text-[#8D99AD] block">Akcent</span>
+                  <span className="text-[10px] text-[#8D99AD] block">Kulka</span>
                   <input
                     type="color"
-                    value={scene.visual.accentColor}
-                    onChange={(e) => onUpdateVisual({ accentColor: e.target.value })}
+                    value={scene.visual.ballColor}
+                    onChange={(e) => onUpdateVisual({ ballColor: e.target.value })}
                     className="w-full h-7 rounded bg-transparent border border-[#2A303D] cursor-pointer"
                   />
                 </label>
@@ -556,12 +518,26 @@ export function RightPanel({
                   onChange={(e) => onUpdateAudio({ scale: e.target.value as AudioConfig['scale'] })}
                   className="w-full bg-[#1B1F27] border border-[#2A303D] rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#F97316]"
                 >
-                  <option value="pentatonic">Pentatonika (viral ASMR)</option>
-                  <option value="marimba">Marimba ciepła</option>
-                  <option value="major">Durowa pogodna</option>
-                  <option value="minor">Molowa napięciowa</option>
+                  <option value="pentatonic">Pentatonika</option>
+                  <option value="major">Durowa</option>
+                  <option value="minor">Molowa</option>
                   <option value="chromatic">Chromatyczna</option>
                 </select>
+              <label className="block text-xs text-[#C7CFDC]" htmlFor="instrument-select">
+                Instrument
+              </label>
+              <select
+                id="instrument-select"
+                value={scene.audio.instrument}
+                onChange={(e) => onUpdateAudio({ instrument: e.target.value as AudioConfig['instrument'] })}
+                className="w-full bg-[#1B1F27] border border-[#2A303D] rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#F97316]"
+              >
+                {INSTRUMENTS.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.name}
+                  </option>
+                ))}
+              </select>
               </div>
             </PanelSection>
 

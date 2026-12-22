@@ -1,186 +1,245 @@
-import { AudioCategory, AudioConfig, SoundEvent } from './types';
+import { SampleId, SoundBank } from './synth';
+import { AudioCategory, AudioConfig, InstrumentId, ScaleId, SoundEvent } from './types';
 
-const SCALES: Record<AudioConfig['scale'], number[]> = {
-  pentatonic: [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5],
-  major: [261.63, 293.66, 329.63, 349.23, 392.0, 440.0, 493.88, 523.25, 587.33, 659.25, 783.99],
-  minor: [220.0, 246.94, 261.63, 293.66, 329.63, 349.23, 392.0, 440.0, 493.88, 523.25, 659.25],
-  chromatic: [261.63, 277.18, 293.66, 311.13, 329.63, 349.23, 369.99, 392.0, 415.3, 440.0, 466.16, 493.88, 523.25],
-  marimba: [196.0, 220.0, 261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99],
-};
+/** Nodes that every sound runs through, the same for the preview and for an export. */
+class Mixer {
+  private readonly dry: GainNode;
+  private readonly wet: GainNode;
+  readonly music: GainNode;
 
-function scheduleSoundEvent(
-  ctx: BaseAudioContext,
-  destination: AudioNode,
-  event: SoundEvent,
-  config: AudioConfig,
-  when: number
-): void {
-  if (!config.enabled) return;
-  const cat = config.categories[event.category];
-  if (!cat || !cat.enabled) return;
+  constructor(
+    private readonly ctx: BaseAudioContext,
+    private readonly bank: SoundBank
+  ) {
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -12;
+    limiter.knee.value = 16;
+    limiter.ratio.value = 7;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.16;
+    // The limiter lifts quiet passages, so the output needs some headroom.
+    const output = ctx.createGain();
+    output.gain.value = 0.78;
+    limiter.connect(output);
+    output.connect(ctx.destination);
 
-  const vol = Math.max(0.001, Math.min(1, config.masterVolume * cat.volume * event.intensity));
-  const scale = SCALES[config.scale] ?? SCALES.pentatonic;
-  const freq = scale[event.pitchIndex % scale.length];
+    this.dry = ctx.createGain();
+    this.dry.connect(limiter);
+    const room = ctx.createConvolver();
+    room.buffer = bank.room();
+    this.wet = ctx.createGain();
+    this.wet.connect(room);
+    room.connect(limiter);
+    this.music = ctx.createGain();
+    this.music.connect(limiter);
+  }
 
-  const gain = ctx.createGain();
-  gain.connect(destination);
+  set(config: AudioConfig, smooth: boolean): void {
+    const volume = config.enabled ? config.masterVolume : 0;
+    const music = config.bgmEnabled ? volume * config.bgmVolume : 0;
+    const pairs: Array<[GainNode, number]> = [
+      [this.dry, volume],
+      [this.wet, volume * config.reverb * 0.8],
+      [this.music, music],
+    ];
+    for (const [node, value] of pairs) {
+      if (smooth) node.gain.setTargetAtTime(value, this.ctx.currentTime, 0.04);
+      else node.gain.value = value;
+    }
+  }
 
-  if (event.category === 'wallBounce') {
-    const osc = ctx.createOscillator();
-    osc.type = config.scale === 'marimba' ? 'sine' : 'triangle';
-    osc.frequency.setValueAtTime(freq, when);
-    osc.frequency.exponentialRampToValueAtTime(freq * 1.015, when + 0.04);
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(vol * 0.28, when + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.22);
-    osc.connect(gain);
-    osc.start(when);
-    osc.stop(when + 0.24);
-  } else if (event.category === 'ballCollision') {
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq * 1.4, when);
-    osc.frequency.exponentialRampToValueAtTime(freq * 0.85, when + 0.06);
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(vol * 0.16, when + 0.003);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.075);
-    osc.connect(gain);
-    osc.start(when);
-    osc.stop(when + 0.085);
-  } else if (event.category === 'spikeCollision' || event.category === 'ballDestruction') {
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(event.category === 'spikeCollision' ? 420 : 280, when);
-    osc.frequency.exponentialRampToValueAtTime(65, when + 0.14);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1800, when);
-    filter.frequency.exponentialRampToValueAtTime(220, when + 0.14);
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(vol * 0.24, when + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.16);
-    osc.connect(filter);
-    filter.connect(gain);
-    osc.start(when);
-    osc.stop(when + 0.17);
-  } else if (event.category === 'ballMultiplication') {
-    [1, 1.25, 1.5].forEach((mult, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      const t = when + idx * 0.03;
-      osc.frequency.setValueAtTime(freq * mult, t);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(vol * 0.16, t + 0.006);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-      osc.connect(g);
-      g.connect(destination);
-      osc.start(t);
-      osc.stop(t + 0.2);
-    });
-  } else if (event.category === 'portalTeleportation') {
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(190, when);
-    osc.frequency.exponentialRampToValueAtTime(920, when + 0.14);
-    osc.frequency.exponentialRampToValueAtTime(340, when + 0.28);
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(vol * 0.22, when + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.3);
-    osc.connect(gain);
-    osc.start(when);
-    osc.stop(when + 0.32);
-  } else if (event.category === 'targetHit') {
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq * 1.5, when);
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(vol * 0.28, when + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.34);
-    osc.connect(gain);
-    osc.start(when);
-    osc.stop(when + 0.36);
-  } else if (event.category === 'levelCompletion') {
-    [1, 1.25, 1.5, 2].forEach((mult, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      const t = when + idx * 0.055;
-      osc.frequency.setValueAtTime(392 * mult, t);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(vol * 0.2, t + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
-      osc.connect(g);
-      g.connect(destination);
-      osc.start(t);
-      osc.stop(t + 0.58);
-    });
-  } else if (event.category === 'combo') {
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq * 2, when);
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(vol * 0.16, when + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.16);
-    osc.connect(gain);
-    osc.start(when);
-    osc.stop(when + 0.18);
+  play(buffer: AudioBuffer, when: number, volume: number, pan: number, echo = 1, rate = 1): AudioBufferSourceNode {
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    const gain = this.ctx.createGain();
+    gain.gain.value = volume;
+    const panner = this.ctx.createStereoPanner();
+    panner.pan.value = Math.max(-0.7, Math.min(0.7, pan * 0.7));
+    source.connect(gain);
+    gain.connect(panner);
+    panner.connect(this.dry);
+    if (echo > 0) {
+      const send = this.ctx.createGain();
+      send.gain.value = echo;
+      panner.connect(send);
+      send.connect(this.wet);
+    }
+    source.start(when);
+    return source;
+  }
+
+  /** Turns one event of the simulation into sound. Returns the players that were started. */
+  event(event: SoundEvent, config: AudioConfig, when: number): AudioBufferSourceNode[] {
+    const category = config.categories[event.category];
+    if (!category?.enabled || category.volume <= 0) return [];
+    const level = category.volume * event.intensity;
+    const { pan, pitchIndex: step } = event;
+    const started: AudioBufferSourceNode[] = [];
+    const tone = (offset: number, volume: number, delay = 0, echo = 1) =>
+      started.push(this.play(this.bank.tone(config.instrument, config.scale, step + offset), when + delay, volume * level, pan, echo));
+    const sample = (id: SampleId, volume: number, delay = 0, rate = 1, echo = 0.5) =>
+      started.push(this.play(this.bank.sample(id), when + delay, volume * level, pan, echo, rate));
+    // Thirds and fifths inside the scale: every second step of a seven-note scale, neighbours in a pentatonic one.
+    const third = config.scale === 'chromatic' ? 4 : 2;
+    const fifth = config.scale === 'chromatic' ? 7 : config.scale === 'pentatonic' ? 3 : 4;
+    const octave = config.scale === 'chromatic' ? 12 : config.scale === 'pentatonic' ? 5 : 7;
+
+    switch (event.category) {
+      case 'wallBounce':
+        tone(0, 0.62);
+        sample('thump', 0.26 * event.intensity, 0, 1.25, 0);
+        break;
+      case 'ballCollision':
+        sample('tick', 0.8, 0, 0.85 + (step % 10) * 0.05, 0.3);
+        break;
+      case 'spikeCollision':
+        sample('thud', 0.7);
+        tone(0, 0.3);
+        break;
+      case 'ballDestruction':
+        sample('crack', 0.5, 0, 0.92 + (step % 6) * 0.05, 0.8);
+        sample('thump', 0.6, 0, 1, 0);
+        tone(0, 0.42);
+        tone(third, 0.36, 0.028);
+        tone(fifth, 0.34, 0.056);
+        break;
+      case 'ballMultiplication':
+        sample('pop', 0.3, 0, 0.9 + (step % 8) * 0.05);
+        tone(0, 0.32);
+        tone(third, 0.3, 0.05);
+        break;
+      case 'portalTeleportation':
+        sample('whoosh', 0.5, 0, 1.1, 1);
+        tone(0, 0.36, 0.02);
+        tone(octave, 0.34, 0.1);
+        break;
+      case 'targetHit':
+        tone(0, 0.55);
+        tone(octave, 0.26, 0.012);
+        sample('tick', 0.22, 0, 0.7);
+        break;
+      case 'combo':
+        tone(octave, 0.42, 0.07);
+        break;
+      case 'levelCompletion':
+        sample('thump', 1, 0, 0.8, 0.4);
+        sample('crack', 0.42, 0, 0.8, 1);
+        [0, third, fifth, octave, octave + third, octave + fifth, octave * 2].forEach((offset, i) =>
+          tone(offset, 0.5 - i * 0.03, 0.05 + i * 0.075, 1.4)
+        );
+        [0, third, fifth].forEach((offset) => tone(offset, 0.3, 0.62, 1.6));
+        break;
+    }
+    return started;
   }
 }
 
+/** Two sounds of one kind closer than this would only add noise. */
+const MIN_GAP: Record<AudioCategory, number> = {
+  ballCollision: 0.045,
+  wallBounce: 0.032,
+  spikeCollision: 0.06,
+  ballDestruction: 0.04,
+  ballMultiplication: 0.05,
+  portalTeleportation: 0.08,
+  targetHit: 0.03,
+  levelCompletion: 0.3,
+  combo: 0.08,
+};
+const MAX_VOICES = 72;
+
 export class StudioAudioEngine {
   private ctx: AudioContext | null = null;
+  private bank: SoundBank | null = null;
+  private mixer: Mixer | null = null;
   private bgmBuffer: AudioBuffer | null = null;
   private bgmSource: AudioBufferSourceNode | null = null;
-  private bgmGain: GainNode | null = null;
-  private lastPlayedAt: Record<string, number> = {};
+  private lastPlayedAt: Partial<Record<AudioCategory, number>> = {};
+  private voices = 0;
+  private applied: AudioConfig | null = null;
 
+  /** Creates the audio output. Browsers only let it start after a click or a key press. */
   ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
+      this.ctx = new AudioCtx({ latencyHint: 'interactive' });
+      this.bank = new SoundBank(this.ctx.sampleRate);
+      this.mixer = new Mixer(this.ctx, this.bank);
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
-    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
     return this.ctx;
   }
 
+  isRunning(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
+  /** Computes the notes ahead of time, so the first bounces do not stutter. */
+  warmUp(instrument: InstrumentId, scale: ScaleId): void {
+    for (let step = 0; step <= 20; step++) this.bank?.tone(instrument, scale, step);
+  }
+
+  applyConfig(config: AudioConfig): void {
+    this.mixer?.set(config, true);
+  }
+
+  private count(sources: AudioBufferSourceNode[]): void {
+    this.voices += sources.length;
+    for (const source of sources) source.addEventListener('ended', () => this.voices--, { once: true });
+  }
+
   playEvents(events: SoundEvent[], config: AudioConfig): void {
-    if (!config.enabled || events.length === 0) return;
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
-    const now = ctx.currentTime;
-    for (let i = 0; i < events.length; i++) {
-      const ev = events[i];
-      const last = this.lastPlayedAt[ev.category] ?? 0;
-      const minGap = ev.category === 'ballCollision' ? 0.045 : 0.03;
-      if (now - last < minGap) continue;
-      this.lastPlayedAt[ev.category] = now;
-      scheduleSoundEvent(ctx, ctx.destination, ev, config, now);
+    if (!config.enabled || events.length === 0 || !this.ctx || !this.mixer || !this.isRunning()) return;
+    // Without this the first sounds would ignore the volume and reverb of the project.
+    if (this.applied !== config) {
+      this.mixer.set(config, this.applied !== null);
+      this.applied = config;
+    }
+    const now = this.ctx.currentTime + 0.004;
+    const first = events[0].timeSec;
+    for (const event of events) {
+      const when = now + Math.max(0, event.timeSec - first);
+      if (when - (this.lastPlayedAt[event.category] ?? -1) < MIN_GAP[event.category]) continue;
+      if (this.voices > MAX_VOICES && event.category !== 'levelCompletion') continue;
+      this.lastPlayedAt[event.category] = when;
+      this.count(this.mixer.event(event, config, when));
     }
   }
 
   previewCategory(category: AudioCategory, config: AudioConfig): void {
     const ctx = this.ensureContext();
-    if (!ctx) return;
-    scheduleSoundEvent(
-      ctx,
-      ctx.destination,
-      { frame: 0, timeSec: 0, category, intensity: 0.9, pitchIndex: 4 },
-      { ...config, enabled: true, categories: { ...config.categories, [category]: { ...config.categories[category], enabled: true } } },
-      ctx.currentTime + 0.01
-    );
+    if (!ctx || !this.mixer) return;
+    const audible = {
+      ...config,
+      enabled: true,
+      categories: { ...config.categories, [category]: { ...config.categories[category], enabled: true } },
+    };
+    this.mixer.set(audible, false);
+    this.applied = null;
+    const event: SoundEvent = { frame: 0, timeSec: 0, category, intensity: 0.9, pitchIndex: 5, pan: 0 };
+    this.count(this.mixer.event(event, audible, ctx.currentTime + 0.02));
+  }
+
+  /** Short run up the scale, to hear an instrument right after choosing it. */
+  previewInstrument(config: AudioConfig): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.mixer) return;
+    this.mixer.set({ ...config, enabled: true }, false);
+    this.applied = null;
+    [0, 2, 4, 7].forEach((pitchIndex, i) => {
+      const event: SoundEvent = { frame: 0, timeSec: 0, category: 'wallBounce', intensity: 0.8, pitchIndex, pan: 0 };
+      this.count(this.mixer!.event(event, config, ctx.currentTime + 0.02 + i * 0.11));
+    });
   }
 
   async loadBgm(file: File): Promise<string> {
     const ctx = this.ensureContext();
-    if (!ctx) throw new Error('AudioContext niedostępny w tej przeglądarce.');
-    const arrayBuffer = await file.arrayBuffer();
-    this.bgmBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    if (!ctx) throw new Error('Ta przeglądarka nie obsługuje dźwięku');
+    this.bgmBuffer = await ctx.decodeAudioData(await file.arrayBuffer());
     return file.name;
   }
 
@@ -189,106 +248,89 @@ export class StudioAudioEngine {
     this.bgmBuffer = null;
   }
 
-  getBgmBuffer(): AudioBuffer | null {
-    return this.bgmBuffer;
+  hasBgm(): boolean {
+    return this.bgmBuffer !== null;
   }
 
-  startBgm(config: AudioConfig): void {
+  /** Starts the music at the current moment of the clip. */
+  startBgm(config: AudioConfig, atSec = 0): void {
+    this.stopBgm();
     if (!this.bgmBuffer || !config.enabled || !config.bgmEnabled) return;
     const ctx = this.ensureContext();
-    if (!ctx) return;
-    this.stopBgm();
-    const src = ctx.createBufferSource();
-    src.buffer = this.bgmBuffer;
-    src.loop = true;
-    const gain = ctx.createGain();
-    gain.gain.value = config.masterVolume * config.bgmVolume;
-    src.connect(gain);
-    gain.connect(ctx.destination);
-    src.start(0);
-    this.bgmSource = src;
-    this.bgmGain = gain;
-  }
-
-  updateBgmVolume(config: AudioConfig): void {
-    if (this.bgmGain && this.ctx) {
-      this.bgmGain.gain.setTargetAtTime(
-        config.enabled && config.bgmEnabled ? config.masterVolume * config.bgmVolume : 0,
-        this.ctx.currentTime,
-        0.05
-      );
-    }
+    if (!ctx || !this.mixer) return;
+    this.mixer.set(config, false);
+    const source = ctx.createBufferSource();
+    source.buffer = this.bgmBuffer;
+    source.loop = true;
+    source.connect(this.mixer.music);
+    source.start(0, atSec % this.bgmBuffer.duration);
+    this.bgmSource = source;
   }
 
   stopBgm(): void {
-    if (this.bgmSource) {
-      try {
-        this.bgmSource.stop();
-      } catch {
-        // Ignore already stopped
-      }
-      this.bgmSource.disconnect();
-      this.bgmSource = null;
+    if (!this.bgmSource) return;
+    try {
+      this.bgmSource.stop();
+    } catch {
+      // The source had already ended.
     }
-    if (this.bgmGain) {
-      this.bgmGain.disconnect();
-      this.bgmGain = null;
-    }
+    this.bgmSource.disconnect();
+    this.bgmSource = null;
   }
 
+  /** The complete soundtrack of a clip, with the same sounds as the preview. */
   async renderOfflineAudio(
     events: SoundEvent[],
     config: AudioConfig,
     durationSec: number,
     sampleRate = 48000
   ): Promise<AudioBuffer> {
-    const length = Math.max(1, Math.ceil(durationSec * sampleRate));
-    const offline = new OfflineAudioContext(2, length, sampleRate);
-
-    // Master limiter so simultaneous viral bounces never clip
-    const compressor = offline.createDynamicsCompressor();
-    compressor.threshold.value = -8;
-    compressor.knee.value = 18;
-    compressor.ratio.value = 6;
-    compressor.connect(offline.destination);
-
+    const offline = new OfflineAudioContext(2, Math.max(1, Math.ceil(durationSec * sampleRate)), sampleRate);
     if (config.enabled) {
+      const mixer = new Mixer(offline, new SoundBank(sampleRate));
+      mixer.set(config, false);
       if (this.bgmBuffer && config.bgmEnabled) {
-        const bgmSrc = offline.createBufferSource();
-        bgmSrc.buffer = this.bgmBuffer;
-        bgmSrc.loop = true;
-        const bgmGain = offline.createGain();
-        bgmGain.gain.value = config.masterVolume * config.bgmVolume;
-        bgmSrc.connect(bgmGain);
-        bgmGain.connect(compressor);
-        bgmSrc.start(0);
-        bgmSrc.stop(durationSec);
+        const source = offline.createBufferSource();
+        source.buffer = this.bgmBuffer;
+        source.loop = true;
+        source.connect(mixer.music);
+        source.start(0);
       }
-
-      const lastByCat: Record<string, number> = {};
-      for (let i = 0; i < events.length; i++) {
-        const ev = events[i];
-        if (ev.timeSec < 0 || ev.timeSec >= durationSec) continue;
-        const prev = lastByCat[ev.category] ?? -1;
-        const minGap = ev.category === 'ballCollision' ? 0.04 : 0.025;
-        if (ev.timeSec - prev < minGap) continue;
-        lastByCat[ev.category] = ev.timeSec;
-        scheduleSoundEvent(offline, compressor, ev, config, ev.timeSec);
+      const last: Partial<Record<AudioCategory, number>> = {};
+      for (const event of events) {
+        if (event.timeSec < 0 || event.timeSec >= durationSec) continue;
+        if (event.timeSec - (last[event.category] ?? -1) < MIN_GAP[event.category]) continue;
+        last[event.category] = event.timeSec;
+        mixer.event(event, config, event.timeSec);
       }
     }
-
     return offline.startRendering();
   }
 }
 
 export const AUDIO_CATEGORY_LABELS: Record<AudioCategory, string> = {
-  ballCollision: 'Kolizje między kulkami',
-  wallBounce: 'Odbicia od ścian i pierścieni',
-  spikeCollision: 'Uderzenie w kolce',
-  ballDestruction: 'Rozbicie bloków / kulek',
-  ballMultiplication: 'Mnożenie kulek',
-  portalTeleportation: 'Teleportacja w portalu',
-  targetHit: 'Trafienie w cel',
-  levelCompletion: 'Ukończenie / ucieczka',
-  combo: 'Dźwięk combo',
+  wallBounce: 'Odbicia',
+  ballDestruction: 'Pękanie',
+  targetHit: 'Trafienia',
+  levelCompletion: 'Finał',
+  ballCollision: 'Zderzenia kulek',
+  ballMultiplication: 'Nowe kulki',
+  portalTeleportation: 'Portale',
+  spikeCollision: 'Kolce i zastyganie',
+  combo: 'Serie',
 };
+
+export const INSTRUMENTS: Array<{ id: InstrumentId; name: string }> = [
+  { id: 'marimba', name: 'Marimba' },
+  { id: 'kalimba', name: 'Kalimba' },
+  { id: 'glass', name: 'Szkło' },
+  { id: 'pluck', name: 'Struny' },
+  { id: 'soft', name: 'Miękki' },
+];
+
+export const SCALES: Array<{ id: ScaleId; name: string }> = [
+  { id: 'pentatonic', name: 'Pentatonika' },
+  { id: 'major', name: 'Durowa' },
+  { id: 'minor', name: 'Molowa' },
+  { id: 'chromatic', name: 'Chromatyczna' },
+];

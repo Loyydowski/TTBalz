@@ -1,0 +1,47 @@
+<!doctype html>
+<html><head><meta charset="utf-8" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@400;500;600;700&display=swap" />
+<style>body{margin:0;background:#26262a;color:#ddd;font:13px Gabarito,sans-serif} .row{display:flex;gap:8px;padding:8px;flex-wrap:wrap} figure{margin:0} canvas{display:block}</style>
+</head><body><div id="out" class="row"></div>
+<script type="module">
+import { createProjectForMode, GAME_MODES } from '/src/engine/presets.ts';
+import { createInitialSimulation, stepSimulation } from '/src/engine/simulation.ts';
+import { StageRenderer } from '/src/engine/renderer.ts';
+const q = new URLSearchParams(location.search);
+await Promise.all(['500','600','700'].map((w) => document.fonts.load(`${w} 40px Gabarito`, 'Aą0')));
+const modes = (q.get('m') ?? GAME_MODES.map((m) => m.id).join(',')).split(',');
+const times = (q.get('t') ?? '5').split(',').map(Number);
+const looks = (q.get('l') ?? '').split(',');
+const seed = Number(q.get('s') ?? 42079);
+const w = Number(q.get('w') ?? 240);
+const aspect = q.get('a') ?? '9:16';
+const k = Number(q.get('k') ?? 1);
+const out = document.getElementById('out');
+let ms = 0, n = 0;
+for (const m of modes) for (const l of looks) {
+  const scene = createProjectForMode(m, seed, l || undefined);
+  if (q.get('fx')) scene.visual.breakEffect = q.get('fx');
+  const sim = createInitialSimulation(scene);
+  let f = 0;
+  for (const t of times) {
+    const target = Math.round(t * 60);
+    const c0 = document.createElement('canvas'); c0.width = 8; c0.height = 8;
+    while (f < target) { stepSimulation(sim, scene, 1/60); f++; }
+    const c = document.createElement('canvas');
+    const [aw, ah] = aspect.split(':').map(Number);
+    c.width = w * k; c.height = Math.round((w * ah) / aw) * k;
+    c.style.width = w + 'px';
+    const r = new StageRenderer(c.getContext('2d'));
+    const t0 = performance.now();
+    const z = Number(q.get('z') ?? 0);
+    const view = z ? { x: 540 - 540 / z, y: 960 - 540 / z * (ah / aw), w: 1080 / z, h: 1080 / z * (ah / aw) } : undefined;
+    r.render(sim, scene, { aspect, safeZones: q.has('safe'), view, texts: !z });
+    ms += performance.now() - t0; n++;
+    const fig = document.createElement('figure'); fig.append(c);
+    const cap = document.createElement('div'); cap.textContent = `${m} ${l} ${t.toFixed(3)}s`; fig.append(cap);
+    out.append(fig);
+  }
+}
+document.title = 'done ' + (ms / n).toFixed(1) + 'ms';
+window.__ready = true;
+</script></body></html>

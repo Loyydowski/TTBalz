@@ -69,7 +69,7 @@ test('paint mode accumulates persistent paint marks and live coverage percentage
   for (let f = 0; f < 120; f++) {
     stepSimulation(sim, scene, 1 / 60);
   }
-  assert.ok(sim.paintMarks.length > 0, 'paint marks should accumulate');
+  assert.ok(sim.paintStrokes.length > 0, 'paint marks should accumulate');
   assert.ok(sim.stats.paintCoveragePct > 0, 'paint coverage percentage should increase');
 });
 

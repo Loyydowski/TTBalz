@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8" /><body style="background:#111;color:#ddd;font:13px monospace"><pre id="o"></pre><div id="c"></div>
+<script type="module">
+import { createProjectForMode, GAME_MODES } from '/src/engine/presets.ts';
+import { createInitialSimulation, stepSimulation } from '/src/engine/simulation.ts';
+import { StudioAudioEngine } from '/src/engine/audio.ts';
+const engine = new StudioAudioEngine();
+const lines = [];
+const measure = (buf) => {
+  const d = buf.getChannelData(0), e = buf.getChannelData(1);
+  let peak = 0, sum = 0, bad = 0;
+  for (let i = 0; i < d.length; i++) { const v = Math.max(Math.abs(d[i]), Math.abs(e[i])); if (!Number.isFinite(v)) bad++; if (v > peak) peak = v; sum += d[i] * d[i]; }
+  return { peak: peak.toFixed(2), rms: (20 * Math.log10(Math.sqrt(sum / d.length) + 1e-9)).toFixed(1) + ' dB', bad };
+};
+const q = new URLSearchParams(location.search);
+for (const def of GAME_MODES) {
+  const scene = createProjectForMode(def.id, 42079);
+  const sim = createInitialSimulation(scene, { effects: false });
+  for (let f = 0; f < scene.exportConfig.durationSec * 60; f++) stepSimulation(sim, scene);
+  const t = performance.now();
+  const buf = await engine.renderOfflineAudio(sim.soundEvents, scene.audio, scene.exportConfig.durationSec);
+  lines.push(def.id.padEnd(14) + ' events ' + String(sim.soundEvents.length).padStart(5) + ' ' + JSON.stringify(measure(buf)) + ' ' + (performance.now() - t).toFixed(0) + ' ms');
+}
+const scene = createProjectForMode('classic', 42079);
+for (const instrument of ['marimba','kalimba','glass','pluck','soft']) {
+  const ev = Array.from({ length: 12 }, (_, i) => ({ frame: 0, timeSec: 0.1 + i * 0.3, category: 'wallBounce', intensity: 0.8, pitchIndex: i, pan: 0 }));
+  const buf = await engine.renderOfflineAudio(ev, { ...scene.audio, instrument }, 4);
+  lines.push('instrument ' + instrument.padEnd(9) + JSON.stringify(measure(buf)));
+}
+for (const category of Object.keys(scene.audio.categories)) {
+  const ev = [{ frame: 0, timeSec: 0.1, category, intensity: 0.9, pitchIndex: 5, pan: 0 }];
+  const buf = await engine.renderOfflineAudio(ev, scene.audio, 1.6);
+  lines.push('category ' + category.padEnd(20) + JSON.stringify(measure(buf)));
+}
+document.getElementById('o').textContent = lines.join('\n');
+document.title = 'done';
+</script>
